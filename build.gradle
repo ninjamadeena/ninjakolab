@@ -1,0 +1,32 @@
+def allBuildDir = layout.projectDirectory.dir('all-build')
+
+def platformSubprojects = subprojects.findAll { it.path.startsWith(':platforms:') }
+
+tasks.register('cleanAllBuild', Delete) {
+    delete fileTree(allBuildDir) {
+        include '*.jar'
+    }
+}
+
+/**
+ * Builds all 12 mod targets and copies every production JAR into all-build/
+ * with standard international naming: ninjakolab-<loader>-<mcVersion>-<modVersion>.jar
+ */
+tasks.register('buildAll', Copy) {
+    group = 'build'
+    description = 'Builds all 12 platform JARs and collects them into all-build/'
+    dependsOn 'cleanAllBuild'
+    dependsOn platformSubprojects.collect { "${it.path}:build" }
+    into allBuildDir
+    platformSubprojects.each { sub ->
+        from(sub.layout.buildDirectory.dir('libs')) {
+            include "${mod_id}-${sub.name}-${mod_version}.jar"
+        }
+    }
+}
+
+tasks.register('buildRelay') {
+    group = 'build'
+    description = 'Builds and self-tests the central relay server.'
+    dependsOn ':relay:build', ':relay:selfTest'
+}

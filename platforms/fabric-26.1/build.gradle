@@ -1,0 +1,51 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+version = mod_version
+group = mod_group_id
+base.archivesName = "${mod_id}-fabric-26.1"
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+sourceSets.main {
+    java.setSrcDirs([
+            rootProject.file('common/core/src/main/java'),
+            rootProject.file('common/mc-26.x/src/main/java'),
+            rootProject.file('common/mc-26.1-compat/src/main/java'),
+            rootProject.file('common/loader-fabric-26.x/src/main/java'),
+            'src/main/java'
+    ])
+    resources.setSrcDirs([
+            rootProject.file('common/core/src/main/resources'),
+            'src/main/resources'
+    ])
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:26.1'
+    implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_26_1}"
+}
+
+processResources {
+    var props = [
+            mod_id         : mod_id,
+            mod_name       : mod_name,
+            mod_version    : mod_version,
+            mod_license    : mod_license,
+            mod_authors    : mod_authors,
+            mod_description: mod_description,
+            mc_range       : '~26.1',
+            java_ver       : '25',
+    ]
+    inputs.properties props
+    filesMatching('fabric.mod.json') {
+        expand props
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}

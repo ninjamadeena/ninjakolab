@@ -1,0 +1,38 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+group = 'com.ninjakong.ninjakolab'
+version = '6.7.3'
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    mavenCentral()
+}
+
+application {
+    mainClass = 'com.ninjakong.ninjakolab.relay.RelayServer'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+jar {
+    archiveFileName = 'ninjakolab-relay.jar'
+    manifest {
+        attributes 'Main-Class': 'com.ninjakong.ninjakolab.relay.RelayServer',
+                'Implementation-Version': project.version
+    }
+}
+
+// End-to-end self test: starts a relay, a fake host + fake game server and a fake joiner.
+tasks.register('selfTest', JavaExec) {
+    group = 'verification'
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.ninjakong.ninjakolab.relay.SelfTest'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+}

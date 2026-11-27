@@ -1,0 +1,262 @@
+package com.ninjakong.ninjakolab.mc.gui;
+
+import com.ninjakong.ninjakolab.core.LocalJoinProxy;
+import com.ninjakong.ninjakolab.core.ModSnapshot;
+import com.ninjakong.ninjakolab.core.PingStore;
+import com.ninjakong.ninjakolab.core.RelayProtocol;
+import com.ninjakong.ninjakolab.mc.NinjaKolabPlatform;
+import net.minecraft.ChatFormatting;
+import net.minecraft.SharedConstants;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
+
+import java.io.IOException;
+import java.util.List;
+
+public class PartyJoinScreen extends Screen {
+    private static final int PANEL_WIDTH = 240;
+
+    private final Screen parent;
+    private EditBox codeBox;
+    private Button joinButton;
+    private Component statusMessage = Component.translatable("ninjakolab.join.prompt").withStyle(ChatFormatting.GRAY);
+    private ModSnapshot.HostInfo previewHost = null;
+    private int previewPingMs = -1;
+    private boolean checking = false;
+    private String lastPreviewedCode = "";
+
+    public PartyJoinScreen(Screen parent) {
+        super(Component.translatable("ninjakolab.join.title"));
+        this.parent = parent;
+    }
+
+    @Override
+    protected void init() {
+        int center = this.width / 2;
+        int left = center - PANEL_WIDTH / 2;
+        int midY = this.height / 2 - 34;
+
+        this.codeBox = new EditBox(this.font, left, midY, 176, 20, Component.translatable("ninjakolab.join.code_box"));
+        this.codeBox.setMaxLength(RelayProtocol.CODE_LENGTH);
+        this.codeBox.setFilter(s -> s.matches("[0-9]*"));
+        this.codeBox.setHint(Component.translatable("ninjakolab.join.hint").withStyle(ChatFormatting.DARK_GRAY));
+        this.codeBox.setValue("");
+        this.codeBox.setResponder(this::onCodeChanged);
+        this.addRenderableWidget(this.codeBox);
+
+        this.addRenderableWidget(Button.builder(
+                Component.translatable("ninjakolab.join.paste"),
+                btn -> {
+                    if (this.minecraft != null) {
+                        String clip = this.minecraft.keyboardHandler.getClipboard();
+                        if (clip != null && !clip.isBlank()) {
+                            String digits = clip.replaceAll("[^0-9]", "");
+                            if (digits.length() > RelayProtocol.CODE_LENGTH) {
+                                digits = digits.substring(0, RelayProtocol.CODE_LENGTH);
+                            }
+                            this.codeBox.setValue(digits);
+                        }
+                    }
+                }
+        ).bounds(left + 180, midY, 60, 20).build());
+
+        int btnW = (PANEL_WIDTH - 4) / 2;
+        this.joinButton = this.addRenderableWidget(Button.builder(
+                Component.translatable("ninjakolab.join.button").withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD),
+                btn -> startJoinProcess()
+        ).bounds(left, midY + 84, btnW, 20).build());
+
+        this.addRenderableWidget(Button.builder(
+                CommonComponents.GUI_CANCEL,
+                btn -> {
+                    if (this.minecraft != null) this.minecraft.setScreen(parent);
+                }
+        ).bounds(left + btnW + 4, midY + 84, btnW, 20).build());
+
+        this.setInitialFocus(this.codeBox);
+        updateJoinButtonState();
+    }
+
+    private void onCodeChanged(String text) {
+        updateJoinButtonState();
+        String norm = RelayProtocol.normalizeCode(text);
+        if (norm == null) {
+            previewHost = null;
+            previewPingMs = -1;
+            lastPreviewedCode = "";
+            if (text == null || text.isBlank()) {
+                statusMessage = Component.translatable("ninjakolab.join.prompt").withStyle(ChatFormatting.GRAY);
+            } else {
+                statusMessage = Component.translatable("ninjakolab.join.enter_4_digits").withStyle(ChatFormatting.YELLOW);
+            }
+            return;
+        }
+        if (norm.equals(lastPreviewedCode)) return;
+        lastPreviewedCode = norm;
+        statusMessage = Component.translatable("ninjakolab.join.looking_up", norm).withStyle(ChatFormatting.AQUA);
+
+        RelayProtocol.spawnDaemon("NinjaKolab-Preview-" + norm, () -> {
+            LocalJoinProxy.QueryResponse res = LocalJoinProxy.query(norm);
+            if (this.minecraft == null) return;
+            this.minecraft.execute(() -> {
+                if (!norm.equals(RelayProtocol.normalizeCode(codeBox.getValue()))) return;
+                if (res.ok() && res.hostInfo() != null) {
+                    previewHost = res.hostInfo();
+                    previewPingMs = res.pingMs();
+                    statusMessage = Component.translatable("ninjakolab.join.found_room", previewHost.host())
+                            .withStyle(ChatFormatting.GREEN);
+                } else {
+                    previewHost = null;
+                    previewPingMs = res.pingMs();
+                    statusMessage = translateQueryError(res.errorCode());
+                }
+            });
+        });
+    }
+
+    private void updateJoinButtonState() {
+        if (this.joinButton != null && this.codeBox != null) {
+            this.joinButton.active = !checking && RelayProtocol.normalizeCode(this.codeBox.getValue()) != null;
+        }
+    }
+
+    private void startJoinProcess() {
+        if (checking) return;
+        String norm = RelayProtocol.normalizeCode(this.codeBox.getValue());
+        if (norm == null) {
+            statusMessage = Component.translatable("ninjakolab.join.invalid_code").withStyle(ChatFormatting.RED);
+            return;
+        }
+
+        checking = true;
+        updateJoinButtonState();
+        statusMessage = Component.translatable("ninjakolab.join.checking_mods").withStyle(ChatFormatting.AQUA);
+
+        RelayProtocol.spawnDaemon("NinjaKolab-JoinCheck-" + norm, () -> {
+            LocalJoinProxy.QueryResponse res = LocalJoinProxy.query(norm);
+            if (this.minecraft == null) return;
+            this.minecraft.execute(() -> {
+                checking = false;
+                updateJoinButtonState();
+
+                if (!res.ok() || res.hostInfo() == null) {
+                    statusMessage = translateQueryError(res.errorCode());
+                    return;
+                }
+
+                ModSnapshot.HostInfo hostInfo = res.hostInfo();
+                previewHost = hostInfo;
+                previewPingMs = res.pingMs();
+
+                if (hostInfo.maxPlayers() > 0 && hostInfo.onlinePlayers() >= hostInfo.maxPlayers()) {
+                    statusMessage = Component.translatable("ninjakolab.join.err.full").withStyle(ChatFormatting.RED);
+                    return;
+                }
+
+                String localMc = SharedConstants.getCurrentVersion().getName();
+                List<ModSnapshot.ModEntry> localMods = NinjaKolabPlatform.get() != null
+                        ? NinjaKolabPlatform.get().collectInstalledMods() : List.of();
+                ModSnapshot.ModCheckResult check = ModSnapshot.compare(hostInfo, localMc, localMods);
+                if (!check.compatible()) {
+                    this.minecraft.setScreen(new ModMismatchScreen(
+                            this,
+                            norm,
+                            hostInfo,
+                            check,
+                            () -> connectThroughProxy(norm, hostInfo)
+                    ));
+                    return;
+                }
+
+                connectThroughProxy(norm, hostInfo);
+            });
+        });
+    }
+
+    private void connectThroughProxy(String normalizedCode, ModSnapshot.HostInfo hostInfo) {
+        if (this.minecraft == null) return;
+        try {
+            LocalJoinProxy proxy = LocalJoinProxy.startNew(normalizedCode);
+            int port = proxy.getLocalPort();
+            String roomTitle = (hostInfo != null && hostInfo.motd() != null && !hostInfo.motd().isBlank())
+                    ? hostInfo.motd()
+                    : ("Party " + normalizedCode);
+
+            ServerData serverData = new ServerData(roomTitle, "127.0.0.1:" + port, true);
+            ServerAddress addr = new ServerAddress("127.0.0.1", port);
+            ConnectScreen.startConnecting(this, this.minecraft, addr, serverData, false);
+        } catch (IOException e) {
+            statusMessage = Component.translatable("ninjakolab.join.err.proxy_failed")
+                    .withStyle(ChatFormatting.RED);
+        }
+    }
+
+    private Component translateQueryError(String code) {
+        if (code == null) return Component.translatable("ninjakolab.join.err.unknown").withStyle(ChatFormatting.RED);
+        if (code.startsWith("PROTOCOL")) {
+            return Component.translatable("ninjakolab.join.err.protocol").withStyle(ChatFormatting.RED);
+        }
+        return switch (code) {
+            case "NOT_FOUND" -> Component.translatable("ninjakolab.join.err.not_found").withStyle(ChatFormatting.RED);
+            case "RATE_LIMIT" -> Component.translatable("ninjakolab.join.err.rate_limit").withStyle(ChatFormatting.RED);
+            case "RELAY_UNREACHABLE" -> Component.translatable("ninjakolab.join.err.server_unreachable").withStyle(ChatFormatting.RED);
+            case "INVALID_CODE" -> Component.translatable("ninjakolab.join.invalid_code").withStyle(ChatFormatting.RED);
+            default -> Component.translatable("ninjakolab.join.err.generic", code).withStyle(ChatFormatting.RED);
+        };
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && this.joinButton != null && this.joinButton.active) {
+            startJoinProcess();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        this.renderBackground(g);
+        super.render(g, mouseX, mouseY, partialTick);
+
+        int center = this.width / 2;
+        int left = center - PANEL_WIDTH / 2;
+        int midY = this.height / 2 - 34;
+
+        UiText.drawCenteredFitted(g, this.font, this.title, center, midY - 38, PANEL_WIDTH + 40, 0xFF55FFFF);
+        UiText.drawLeftFitted(g, this.font, Component.translatable("ninjakolab.join.input_label"), left, midY - 13, PANEL_WIDTH, 0xFFCCCCCC);
+
+        int cardLeft = left;
+        int cardTop = midY + 26;
+        int cardWidth = PANEL_WIDTH;
+        int cardHeight = 50;
+        int maxTextWidth = cardWidth - 16;
+
+        g.fill(cardLeft, cardTop, cardLeft + cardWidth, cardTop + cardHeight, 0x9910141C);
+        g.renderOutline(cardLeft, cardTop, cardWidth, cardHeight, previewHost != null ? 0xFF55FF55 : 0xFF3A4A60);
+
+        if (previewHost != null) {
+            UiText.drawCenteredFitted(g, this.font, statusMessage, center, cardTop + 7, maxTextWidth, 0xFFFFFFFF);
+
+            String line1 = previewHost.motd() + " (" + previewHost.onlinePlayers() + "/" + previewHost.maxPlayers() + ")";
+            UiText.drawCenteredFitted(g, this.font, line1, center, cardTop + 21, maxTextWidth, 0xFFFFFFAA);
+
+            int nonClientMods = previewHost.mods() == null ? 0
+                    : (int) previewHost.mods().stream().filter(m -> m != null && !m.clientOnly()).count();
+            String pingText = previewPingMs > 0 ? (previewPingMs + " ms") : "... ms";
+            int pingColor = PingStore.pingColor(previewPingMs);
+            Component metaPrefix = Component.translatable("ninjakolab.join.preview_meta", previewHost.mc(), nonClientMods);
+            UiText.drawCenteredPairFitted(g, this.font, metaPrefix, 0xFFAAAAAA, pingText, pingColor, center, cardTop + 35, maxTextWidth);
+        } else {
+            UiText.drawCenteredFitted(g, this.font, statusMessage, center, cardTop + 21, maxTextWidth, 0xFFFFFFFF);
+        }
+    }
+}

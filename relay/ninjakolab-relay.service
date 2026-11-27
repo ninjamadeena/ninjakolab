@@ -1,0 +1,18 @@
+[Unit]
+Description=NinjaKolab Minecraft Party Code Relay & Admin Dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Replace YOUR_LINUX_USER with the Linux account running the relay service
+User=YOUR_LINUX_USER
+WorkingDirectory=/opt/ninjakolab-relay
+EnvironmentFile=/opt/ninjakolab-relay/relay.env
+ExecStart=/usr/bin/java -Xmx256M -XX:+UseG1GC -jar /opt/ninjakolab-relay/ninjakolab-relay.jar
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

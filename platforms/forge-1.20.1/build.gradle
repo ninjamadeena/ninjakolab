@@ -1,0 +1,69 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev.legacyforge' version "${moddev_version}"
+}
+
+version = mod_version
+group = mod_group_id
+base.archivesName = "${mod_id}-forge-1.20.1"
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+sourceSets.main {
+    java.setSrcDirs([
+            rootProject.file('common/core/src/main/java'),
+            rootProject.file('common/mc-1.20.1/src/main/java'),
+            'src/main/java'
+    ])
+    resources.setSrcDirs([
+            rootProject.file('common/core/src/main/resources'),
+            'src/main/resources'
+    ])
+}
+
+legacyForge {
+    enable {
+        forgeVersion = forge_1_20_1_version
+        disableRecompilation = true
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+mixin {
+    add sourceSets.main, 'ninjakolab.refmap.json'
+    config 'ninjakolab.mixins.json'
+}
+
+dependencies {
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+}
+
+processResources {
+    var props = [
+            mod_id         : mod_id,
+            mod_name       : mod_name,
+            mod_version    : mod_version,
+            mod_license    : mod_license,
+            mod_authors    : mod_authors,
+            mod_description: mod_description,
+    ]
+    inputs.properties props
+    filesMatching('META-INF/mods.toml') {
+        expand props
+    }
+}
+
+jar {
+    manifest.attributes([
+            'MixinConfigs': 'ninjakolab.mixins.json'
+    ])
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

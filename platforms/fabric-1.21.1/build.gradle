@@ -1,0 +1,51 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+}
+
+version = mod_version
+group = mod_group_id
+base.archivesName = "${mod_id}-fabric-1.21.1"
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+sourceSets.main {
+    java.setSrcDirs([
+            rootProject.file('common/core/src/main/java'),
+            rootProject.file('common/mc-1.21.1/src/main/java'),
+            rootProject.file('common/loader-fabric-1.21/src/main/java'),
+            'src/main/java'
+    ])
+    resources.setSrcDirs([
+            rootProject.file('common/core/src/main/resources'),
+            'src/main/resources'
+    ])
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.1'
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_1_21_1}"
+}
+
+processResources {
+    var props = [
+            mod_id         : mod_id,
+            mod_name       : mod_name,
+            mod_version    : mod_version,
+            mod_license    : mod_license,
+            mod_authors    : mod_authors,
+            mod_description: mod_description,
+            mc_range       : '~1.21.1',
+            java_ver       : '21',
+    ]
+    inputs.properties props
+    filesMatching('fabric.mod.json') {
+        expand props
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}

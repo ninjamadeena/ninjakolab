@@ -1,0 +1,9 @@
+# Keep shell scripts, systemd units, and Gradle wrapper with Unix LF line endings
+*.sh text eol=lf
+*.service text eol=lf
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+
+# Generated Minecraft data files always use LF
+src/generated/**/.cache/* text eol=lf
+src/generated/**/*.json text eol=lf
