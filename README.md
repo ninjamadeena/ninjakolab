@@ -7,6 +7,20 @@
 **Play Minecraft Java with friends anywhere using a 4-digit Party Code (`0000`–`9999`).**  
 No port forwarding. No VPN or Hamachi. No external accounts.
 
+<p>
+  <a href="https://modrinth.com/mod/ninjakolab">
+    <img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/available/modrinth_vector.svg" alt="Available on Modrinth" height="54" />
+  </a>
+  &nbsp;
+  <a href="https://www.curseforge.com/minecraft/mc-mods/ninjakolab">
+    <img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/available/curseforge_vector.svg" alt="Available on CurseForge" height="54" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/ninjamadeena/ninjakolab/releases/latest">
+    <img src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/available/github_vector.svg" alt="Available on GitHub Releases" height="54" />
+  </a>
+</p>
+
 [![Latest Release](https://img.shields.io/github/v/release/ninjamadeena/ninjakolab?style=for-the-badge&logo=github&color=2ea44f)](https://github.com/ninjamadeena/ninjakolab/releases/latest)
 [![Minecraft](https://img.shields.io/badge/Minecraft-1.20.1%20–%2026.3-5cb85c?style=for-the-badge&logo=minecraft&logoColor=white)](#supported-versions--downloads)
 [![Loaders](https://img.shields.io/badge/Loaders-Forge%20%7C%20NeoForge%20%7C%20Fabric-f59e0b?style=for-the-badge)](#supported-versions--downloads)
@@ -46,7 +60,13 @@ Built on a single unified architecture, NinjaKolab ships **12 production targets
 ## 📦 Supported Versions & Downloads
 
 > [!NOTE]
-> Pre-built JARs are distributed exclusively via **[GitHub Releases](https://github.com/ninjamadeena/ninjakolab/releases/latest)** and are not stored in the Git source tree. SHA-256 checksums (`SHA256SUMS.txt`) are published alongside every release.
+> Pre-built, ready-to-play JARs are officially distributed on **[Modrinth](https://modrinth.com/mod/ninjakolab)**, **[CurseForge](https://www.curseforge.com/minecraft/mc-mods/ninjakolab)**, and **[GitHub Releases](https://github.com/ninjamadeena/ninjakolab/releases/latest)** (not committed to the Git source tree). SHA-256 checksums (`SHA256SUMS.txt`) are published alongside every GitHub Release.
+
+<p align="left">
+  <a href="https://modrinth.com/mod/ninjakolab"><img src="https://img.shields.io/badge/Modrinth-Download-1bd96a?style=for-the-badge&logo=modrinth&logoColor=white" alt="Download on Modrinth" /></a>
+  <a href="https://www.curseforge.com/minecraft/mc-mods/ninjakolab"><img src="https://img.shields.io/badge/CurseForge-Download-f16436?style=for-the-badge&logo=curseforge&logoColor=white" alt="Download on CurseForge" /></a>
+  <a href="https://github.com/ninjamadeena/ninjakolab/releases/latest"><img src="https://img.shields.io/github/v/release/ninjamadeena/ninjakolab?style=for-the-badge&logo=github&label=GitHub%20Release&color=2ea44f" alt="Download on GitHub Releases" /></a>
+</p>
 
 ### Latest Release: `v6.7.1`
 
@@ -68,7 +88,7 @@ Built on a single unified architecture, NinjaKolab ships **12 production targets
 ### Quick Install
 
 1. Install **Forge**, **NeoForge**, or **Fabric** (plus **Fabric API** for Fabric) matching your Minecraft version.
-2. Download the matching `ninjakolab-<loader>-<mcVersion>-6.7.1.jar` from [Releases](https://github.com/ninjamadeena/ninjakolab/releases/latest).
+2. Download the matching `ninjakolab-<loader>-<mcVersion>-6.7.1.jar` from **[Modrinth](https://modrinth.com/mod/ninjakolab)**, **[CurseForge](https://www.curseforge.com/minecraft/mc-mods/ninjakolab)**, or **[GitHub Releases](https://github.com/ninjamadeena/ninjakolab/releases/latest)**.
 3. Place the JAR into your Minecraft `mods/` folder on **both** the host's and every friend's game instance.
 4. Launch Minecraft — you're ready to play!
 
