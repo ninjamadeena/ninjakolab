@@ -27,7 +27,7 @@ No port forwarding. No VPN or Hamachi. No external accounts.
 [![Java](https://img.shields.io/badge/Java-17%20%7C%2021%20%7C%2025-007396?style=for-the-badge&logo=openjdk&logoColor=white)](#supported-versions--downloads)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=for-the-badge)](LICENSE)
 
-[Features](#-features) • [Downloads](#-supported-versions--downloads) • [How to Play](#-how-to-play) • [Architecture](#-architecture) • [Configuration](#%EF%B8%8F-configuration-guide) • [Build from Source](#-building-from-source) • [Self-Hosting Relay](#-self-hosting-the-relay-server)
+[Features](#-features) • [Screenshots](#-screenshots) • [Downloads](#-supported-versions--downloads) • [How to Play](#-how-to-play) • [Architecture](#-architecture) • [Configuration](#%EF%B8%8F-configuration-guide) • [Build from Source](#-building-from-source) • [Self-Hosting Relay](#-self-hosting-the-relay-server)
 
 </div>
 
@@ -54,6 +54,44 @@ Built on a single unified architecture, NinjaKolab ships **12 production targets
 | **📶 Color-Coded Numeric Tab Ping** | Displays exact millisecond latency (`ms`) in the `Tab` player list: 🟢 `< 100 ms` · 🟡 `100–199 ms` · 🔴 `≥ 200 ms`. Hosts see **Host ↔ Relay** RTT; joiners see full end-to-end **Joiner ↔ Relay ↔ Host** RTT. |
 | **🌐 Automatic Localization & UI Auto-Fit** | Automatically displays **Thai (`th_th`)** when Minecraft is set to Thai and **US English (`en_us`)** for all other languages, using dynamic text auto-fitting (`UiText`) so labels never overflow. |
 | **🛠️ Zero-Dependency Relay + Web Dashboard** | Includes a standalone Java 21 Relay server (`ninjakolab-relay.jar`) with a built-in password-protected Admin Web Dashboard and optional ngrok HTTPS tunneling. |
+
+---
+
+## 📸 Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/gallery/01-title-screen.png"><img src="docs/gallery/01-title-screen.png" alt="Title Screen — Native 50/50 Party Code Button" width="100%" /></a><br/>
+      <strong>1. Title Screen — Native Party Code Button</strong><br/>
+      <sub>Splits the Minecraft Title Screen Multiplayer row 50/50 with a native cyan <b>Party Code</b> button for instant one-click access.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/gallery/02-host-settings.png"><img src="docs/gallery/02-host-settings.png" alt="Host Party Settings — Configure Before Starting" width="100%" /></a><br/>
+      <strong>2. Host Party Settings — Configure Your Lobby</strong><br/>
+      <sub>Open <b>Party Code</b> from the Singleplayer Pause Menu (<code>ESC</code>) to configure Game Mode, Cheats, Auth Mode, PvP, Max Players (2–32), and MOTD before opening.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/gallery/03-party-open.png"><img src="docs/gallery/03-party-open.png" alt="Active Party Session — Instant 4-Digit Party Code" width="100%" /></a><br/>
+      <strong>3. Active Party — Instant 4-Digit Party Code</strong><br/>
+      <sub>Generates a fresh ephemeral 4-digit code automatically copied to your clipboard and announced in chat, with live player count, ping, <b>Copy</b>, and instant <b>Stop Party</b> controls.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/gallery/04-join-party-preview.png"><img src="docs/gallery/04-join-party-preview.png" alt="Join via Party Code — Real-Time Room Preview" width="100%" /></a><br/>
+      <strong>4. Join via Party Code — Live Room Preview</strong><br/>
+      <sub>Enter or <b>Paste</b> a friend's 4-digit code to preview the host name, player count, Minecraft version, mod count, and real-time ping before joining.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center" valign="top">
+      <a href="docs/gallery/05-in-game-tab-ping.png"><img src="docs/gallery/05-in-game-tab-ping.png" alt="Playing Together — Color-Coded Numeric Tab Ping" width="72%" /></a><br/>
+      <strong>5. Playing Together — Color-Coded Numeric Tab Ping</strong><br/>
+      <sub>Play together seamlessly inside your Singleplayer world with live color-coded millisecond latency in the <code>Tab</code> player list (🟢 &lt; 100 ms · 🟡 100–199 ms · 🔴 ≥ 200 ms).</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
