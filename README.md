@@ -106,11 +106,11 @@ Built on a single unified architecture, NinjaKolab ships **12 production targets
   <a href="https://github.com/ninjamadeena/ninjakolab/releases/latest"><img src="https://img.shields.io/github/v/release/ninjamadeena/ninjakolab?style=for-the-badge&logo=github&label=GitHub%20Release&color=2ea44f" alt="Download on GitHub Releases" /></a>
 </p>
 
-### Latest Release: `v6.7.1`
+### Latest Releases (`v6.7.2` Forge 1.20.1 Hotfix · `v6.7.1` All Other Targets)
 
 | Minecraft | Mod Loader | Required Dependency | Java | Download |
 | :---: | :---: | :--- | :---: | :--- |
-| `1.20.1` | **Forge** | Forge `47+` | 17 | [`ninjakolab-forge-1.20.1-6.7.1.jar`](https://github.com/ninjamadeena/ninjakolab/releases/download/v6.7.1/ninjakolab-forge-1.20.1-6.7.1.jar) |
+| `1.20.1` | **Forge** | Forge `47+` | 17 | [`ninjakolab-forge-1.20.1-6.7.2.jar`](https://github.com/ninjamadeena/ninjakolab/releases/download/v6.7.2/ninjakolab-forge-1.20.1-6.7.2.jar) |
 | `1.20.1` | **Fabric** | Fabric Loader + Fabric API | 17 | [`ninjakolab-fabric-1.20.1-6.7.1.jar`](https://github.com/ninjamadeena/ninjakolab/releases/download/v6.7.1/ninjakolab-fabric-1.20.1-6.7.1.jar) |
 | `1.21.1` | **NeoForge** | NeoForge `21.1+` | 21 | [`ninjakolab-neoforge-1.21.1-6.7.1.jar`](https://github.com/ninjamadeena/ninjakolab/releases/download/v6.7.1/ninjakolab-neoforge-1.21.1-6.7.1.jar) |
 | `1.21.1` | **Fabric** | Fabric Loader + Fabric API | 21 | [`ninjakolab-fabric-1.21.1-6.7.1.jar`](https://github.com/ninjamadeena/ninjakolab/releases/download/v6.7.1/ninjakolab-fabric-1.21.1-6.7.1.jar) |

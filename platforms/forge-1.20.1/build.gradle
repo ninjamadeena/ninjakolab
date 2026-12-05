@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev.legacyforge' version "${moddev_version}"
 }
 
-version = mod_version
+version = '6.7.2'
 group = mod_group_id
 base.archivesName = "${mod_id}-forge-1.20.1"
 
@@ -47,7 +47,7 @@ processResources {
     var props = [
             mod_id         : mod_id,
             mod_name       : mod_name,
-            mod_version    : mod_version,
+            mod_version    : project.version,
             mod_license    : mod_license,
             mod_authors    : mod_authors,
             mod_description: mod_description,
