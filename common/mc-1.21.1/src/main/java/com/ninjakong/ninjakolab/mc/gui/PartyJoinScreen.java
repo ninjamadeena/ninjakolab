@@ -22,15 +22,18 @@ import java.io.IOException;
 import java.util.List;
 
 public class PartyJoinScreen extends Screen {
-    private static final int PANEL_WIDTH = 240;
+    private static final int PANEL_WIDTH = 264;
 
     private final Screen parent;
     private EditBox codeBox;
+    private EditBox passwordBox;
     private Button joinButton;
+    private Button cancelButton;
     private Component statusMessage = Component.translatable("ninjakolab.join.prompt").withStyle(ChatFormatting.GRAY);
     private ModSnapshot.HostInfo previewHost = null;
     private int previewPingMs = -1;
     private boolean checking = false;
+    private boolean forceShowPassword = false;
     private String lastPreviewedCode = "";
 
     public PartyJoinScreen(Screen parent) {
@@ -42,9 +45,9 @@ public class PartyJoinScreen extends Screen {
     protected void init() {
         int center = this.width / 2;
         int left = center - PANEL_WIDTH / 2;
-        int midY = this.height / 2 - 34;
+        int midY = this.height / 2 - 44;
 
-        this.codeBox = new EditBox(this.font, left, midY, 176, 20, Component.translatable("ninjakolab.join.code_box"));
+        this.codeBox = new EditBox(this.font, left, midY, 198, 20, Component.translatable("ninjakolab.join.code_box"));
         this.codeBox.setMaxLength(RelayProtocol.CODE_LENGTH);
         this.codeBox.setFilter(s -> s.matches("[0-9]*"));
         this.codeBox.setHint(Component.translatable("ninjakolab.join.hint").withStyle(ChatFormatting.DARK_GRAY));
@@ -66,7 +69,22 @@ public class PartyJoinScreen extends Screen {
                         }
                     }
                 }
-        ).bounds(left + 180, midY, 60, 20).build());
+        ).bounds(left + 202, midY, 62, 20).build());
+
+        this.passwordBox = new EditBox(
+                this.font,
+                left,
+                midY + 95,
+                PANEL_WIDTH,
+                20,
+                Component.translatable("ninjakolab.join.password_box")
+        );
+        this.passwordBox.setMaxLength(32);
+        this.passwordBox.setHint(Component.translatable("ninjakolab.join.password_hint").withStyle(ChatFormatting.DARK_GRAY));
+        this.passwordBox.setValue("");
+        this.passwordBox.setVisible(false);
+        this.passwordBox.active = false;
+        this.addRenderableWidget(this.passwordBox);
 
         int btnW = (PANEL_WIDTH - 4) / 2;
         this.joinButton = this.addRenderableWidget(Button.builder(
@@ -74,7 +92,7 @@ public class PartyJoinScreen extends Screen {
                 btn -> startJoinProcess()
         ).bounds(left, midY + 84, btnW, 20).build());
 
-        this.addRenderableWidget(Button.builder(
+        this.cancelButton = this.addRenderableWidget(Button.builder(
                 CommonComponents.GUI_CANCEL,
                 btn -> {
                     if (this.minecraft != null) this.minecraft.setScreen(parent);
@@ -82,26 +100,60 @@ public class PartyJoinScreen extends Screen {
         ).bounds(left + btnW + 4, midY + 84, btnW, 20).build());
 
         this.setInitialFocus(this.codeBox);
-        updateJoinButtonState();
+        updateLayoutAndButtons(false);
+    }
+
+    private boolean isPasswordInputVisible() {
+        return forceShowPassword || (previewHost != null && previewHost.isPasswordProtected());
+    }
+
+    private void updateLayoutAndButtons(boolean focusPasswordIfShown) {
+        int midY = this.height / 2 - 44;
+        boolean showPass = isPasswordInputVisible();
+        if (this.passwordBox != null) {
+            this.passwordBox.setVisible(showPass);
+            this.passwordBox.active = showPass;
+            if (!showPass) {
+                this.passwordBox.setFocused(false);
+            } else if (focusPasswordIfShown) {
+                this.setFocused(this.passwordBox);
+            }
+        }
+        int actionY = showPass ? (midY + 121) : (midY + 84);
+        if (this.joinButton != null) {
+            this.joinButton.setY(actionY);
+            this.joinButton.active = !checking && RelayProtocol.normalizeCode(this.codeBox != null ? this.codeBox.getValue() : "") != null;
+        }
+        if (this.cancelButton != null) {
+            this.cancelButton.setY(actionY);
+        }
     }
 
     private void onCodeChanged(String text) {
-        updateJoinButtonState();
         String norm = RelayProtocol.normalizeCode(text);
         if (norm == null) {
             previewHost = null;
             previewPingMs = -1;
             lastPreviewedCode = "";
+            forceShowPassword = false;
+            if (this.passwordBox != null) this.passwordBox.setValue("");
             if (text == null || text.isBlank()) {
                 statusMessage = Component.translatable("ninjakolab.join.prompt").withStyle(ChatFormatting.GRAY);
             } else {
                 statusMessage = Component.translatable("ninjakolab.join.enter_4_digits").withStyle(ChatFormatting.YELLOW);
             }
+            updateLayoutAndButtons(false);
             return;
         }
-        if (norm.equals(lastPreviewedCode)) return;
+        if (norm.equals(lastPreviewedCode)) {
+            updateLayoutAndButtons(false);
+            return;
+        }
         lastPreviewedCode = norm;
+        forceShowPassword = false;
+        if (this.passwordBox != null) this.passwordBox.setValue("");
         statusMessage = Component.translatable("ninjakolab.join.looking_up", norm).withStyle(ChatFormatting.AQUA);
+        updateLayoutAndButtons(false);
 
         RelayProtocol.spawnDaemon("NinjaKolab-Preview-" + norm, () -> {
             LocalJoinProxy.QueryResponse res = LocalJoinProxy.query(norm);
@@ -113,19 +165,15 @@ public class PartyJoinScreen extends Screen {
                     previewPingMs = res.pingMs();
                     statusMessage = Component.translatable("ninjakolab.join.found_room", previewHost.host())
                             .withStyle(ChatFormatting.GREEN);
+                    updateLayoutAndButtons(previewHost.isPasswordProtected());
                 } else {
                     previewHost = null;
                     previewPingMs = res.pingMs();
                     statusMessage = translateQueryError(res.errorCode());
+                    updateLayoutAndButtons(false);
                 }
             });
         });
-    }
-
-    private void updateJoinButtonState() {
-        if (this.joinButton != null && this.codeBox != null) {
-            this.joinButton.active = !checking && RelayProtocol.normalizeCode(this.codeBox.getValue()) != null;
-        }
     }
 
     private void startJoinProcess() {
@@ -136,25 +184,42 @@ public class PartyJoinScreen extends Screen {
             return;
         }
 
+        String enteredPass = this.passwordBox != null ? this.passwordBox.getValue().trim() : "";
+        if (isPasswordInputVisible() && enteredPass.isEmpty()) {
+            statusMessage = Component.translatable("ninjakolab.join.enter_password").withStyle(ChatFormatting.YELLOW);
+            updateLayoutAndButtons(true);
+            return;
+        }
+
         checking = true;
-        updateJoinButtonState();
-        statusMessage = Component.translatable("ninjakolab.join.checking_mods").withStyle(ChatFormatting.AQUA);
+        updateLayoutAndButtons(false);
+        statusMessage = Component.translatable(
+                isPasswordInputVisible() ? "ninjakolab.join.checking_password" : "ninjakolab.join.checking_mods"
+        ).withStyle(ChatFormatting.AQUA);
 
         RelayProtocol.spawnDaemon("NinjaKolab-JoinCheck-" + norm, () -> {
-            LocalJoinProxy.QueryResponse res = LocalJoinProxy.query(norm);
+            // Verify room password with Relay BEFORE running mod comparison
+            LocalJoinProxy.QueryResponse res = LocalJoinProxy.verifyAndQuery(norm, enteredPass);
             if (this.minecraft == null) return;
             this.minecraft.execute(() -> {
                 checking = false;
-                updateJoinButtonState();
 
                 if (!res.ok() || res.hostInfo() == null) {
-                    statusMessage = translateQueryError(res.errorCode());
+                    if ("WRONG_PASSWORD".equals(res.errorCode())) {
+                        forceShowPassword = true;
+                        statusMessage = Component.translatable("ninjakolab.join.err.wrong_password").withStyle(ChatFormatting.RED);
+                        updateLayoutAndButtons(true);
+                    } else {
+                        statusMessage = translateQueryError(res.errorCode());
+                        updateLayoutAndButtons(false);
+                    }
                     return;
                 }
 
                 ModSnapshot.HostInfo hostInfo = res.hostInfo();
                 previewHost = hostInfo;
                 previewPingMs = res.pingMs();
+                updateLayoutAndButtons(false);
 
                 if (hostInfo.maxPlayers() > 0 && hostInfo.onlinePlayers() >= hostInfo.maxPlayers()) {
                     statusMessage = Component.translatable("ninjakolab.join.err.full").withStyle(ChatFormatting.RED);
@@ -171,20 +236,20 @@ public class PartyJoinScreen extends Screen {
                             norm,
                             hostInfo,
                             check,
-                            () -> connectThroughProxy(norm, hostInfo)
+                            () -> connectThroughProxy(norm, enteredPass, hostInfo)
                     ));
                     return;
                 }
 
-                connectThroughProxy(norm, hostInfo);
+                connectThroughProxy(norm, enteredPass, hostInfo);
             });
         });
     }
 
-    private void connectThroughProxy(String normalizedCode, ModSnapshot.HostInfo hostInfo) {
+    private void connectThroughProxy(String normalizedCode, String password, ModSnapshot.HostInfo hostInfo) {
         if (this.minecraft == null) return;
         try {
-            LocalJoinProxy proxy = LocalJoinProxy.startNew(normalizedCode);
+            LocalJoinProxy proxy = LocalJoinProxy.startNew(normalizedCode, password);
             int port = proxy.getLocalPort();
             String roomTitle = (hostInfo != null && hostInfo.motd() != null && !hostInfo.motd().isBlank())
                     ? hostInfo.motd()
@@ -206,6 +271,7 @@ public class PartyJoinScreen extends Screen {
         }
         return switch (code) {
             case "NOT_FOUND" -> Component.translatable("ninjakolab.join.err.not_found").withStyle(ChatFormatting.RED);
+            case "WRONG_PASSWORD" -> Component.translatable("ninjakolab.join.err.wrong_password").withStyle(ChatFormatting.RED);
             case "RATE_LIMIT" -> Component.translatable("ninjakolab.join.err.rate_limit").withStyle(ChatFormatting.RED);
             case "RELAY_UNREACHABLE" -> Component.translatable("ninjakolab.join.err.server_unreachable").withStyle(ChatFormatting.RED);
             case "INVALID_CODE" -> Component.translatable("ninjakolab.join.invalid_code").withStyle(ChatFormatting.RED);
@@ -228,34 +294,41 @@ public class PartyJoinScreen extends Screen {
 
         int center = this.width / 2;
         int left = center - PANEL_WIDTH / 2;
-        int midY = this.height / 2 - 34;
+        int midY = this.height / 2 - 44;
 
-        UiText.drawCenteredFitted(g, this.font, this.title, center, midY - 38, PANEL_WIDTH + 40, 0x55FFFF);
-        UiText.drawLeftFitted(g, this.font, Component.translatable("ninjakolab.join.input_label"), left, midY - 13, PANEL_WIDTH, 0xCCCCCC);
+        UiText.drawCenteredFitted(g, this.font, this.title, center, midY - 36, PANEL_WIDTH + 40, 0xFF55FFFF);
+        UiText.drawLeftFitted(g, this.font, Component.translatable("ninjakolab.join.input_label"), left, midY - 13, PANEL_WIDTH, 0xFFCCCCCC);
 
         int cardLeft = left;
         int cardTop = midY + 26;
         int cardWidth = PANEL_WIDTH;
         int cardHeight = 50;
-        int maxTextWidth = cardWidth - 16;
+        int maxTextWidth = cardWidth - 14;
 
         g.fill(cardLeft, cardTop, cardLeft + cardWidth, cardTop + cardHeight, 0x9910141C);
         g.renderOutline(cardLeft, cardTop, cardWidth, cardHeight, previewHost != null ? 0xFF55FF55 : 0xFF3A4A60);
 
         if (previewHost != null) {
-            UiText.drawCenteredFitted(g, this.font, statusMessage, center, cardTop + 7, maxTextWidth, 0xFFFFFF);
+            UiText.drawCenteredFitted(g, this.font, statusMessage, center, cardTop + 7, maxTextWidth, 0xFFFFFFFF);
 
             String line1 = previewHost.motd() + " (" + previewHost.onlinePlayers() + "/" + previewHost.maxPlayers() + ")";
-            UiText.drawCenteredFitted(g, this.font, line1, center, cardTop + 21, maxTextWidth, 0xFFFFAA);
+            UiText.drawCenteredFitted(g, this.font, line1, center, cardTop + 21, maxTextWidth, 0xFFFFFFAA);
 
             int nonClientMods = previewHost.mods() == null ? 0
                     : (int) previewHost.mods().stream().filter(m -> m != null && !m.clientOnly()).count();
+            Component passStatus = previewHost.isPasswordProtected()
+                    ? Component.translatable("ninjakolab.join.pass_yes").withStyle(ChatFormatting.GOLD)
+                    : Component.translatable("ninjakolab.join.pass_no").withStyle(ChatFormatting.GREEN);
             String pingText = previewPingMs > 0 ? (previewPingMs + " ms") : "... ms";
             int pingColor = PingStore.pingColor(previewPingMs);
-            Component metaPrefix = Component.translatable("ninjakolab.join.preview_meta", previewHost.mc(), nonClientMods);
-            UiText.drawCenteredPairFitted(g, this.font, metaPrefix, 0xAAAAAA, pingText, pingColor, center, cardTop + 35, maxTextWidth);
+            Component metaPrefix = Component.translatable("ninjakolab.join.preview_meta", previewHost.mc(), nonClientMods, passStatus);
+            UiText.drawCenteredPairFitted(g, this.font, metaPrefix, 0xFFAAAAAA, pingText, pingColor, center, cardTop + 35, maxTextWidth);
         } else {
-            UiText.drawCenteredFitted(g, this.font, statusMessage, center, cardTop + 21, maxTextWidth, 0xFFFFFF);
+            UiText.drawCenteredFitted(g, this.font, statusMessage, center, cardTop + 21, maxTextWidth, 0xFFFFFFFF);
+        }
+
+        if (isPasswordInputVisible()) {
+            UiText.drawLeftFitted(g, this.font, Component.translatable("ninjakolab.join.password_label"), left, midY + 83, PANEL_WIDTH, 0xFFFFD866);
         }
     }
 }

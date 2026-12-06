@@ -13,13 +13,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Pure Java 17 local IPv4 127.0.0.1 loopback proxy and party room lookup client.
+ * Pure Java 17 local IPv4 127.0.0.1 loopback proxy and party room lookup / password auth client.
  * Shared identically across Forge, NeoForge, and Fabric (1.20.1 through 26.3).
  */
 public final class LocalJoinProxy implements Closeable {
     private static volatile LocalJoinProxy activeProxy;
 
     private final String code;
+    private final String password;
     private final ServerSocket localServer;
     private final Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
     private final long createdAt = System.currentTimeMillis();
@@ -28,14 +29,16 @@ public final class LocalJoinProxy implements Closeable {
     public record QueryResponse(boolean ok, String errorCode, ModSnapshot.HostInfo hostInfo, int pingMs) {
     }
 
-    private LocalJoinProxy(String code) throws IOException {
+    private LocalJoinProxy(String code, String password) throws IOException {
         this.code = code;
+        this.password = password != null ? password : "";
         // Bind explicitly to IPv4 127.0.0.1 even when Minecraft launches with -Djava.net.preferIPv6Addresses=system
         InetAddress ipv4Loopback = InetAddress.getByAddress("127.0.0.1", new byte[]{127, 0, 0, 1});
         this.localServer = new ServerSocket(0, 50, ipv4Loopback);
         RelayProtocol.spawnDaemon("NinjaKolab-JoinProxy-" + code, this::acceptLoop);
     }
 
+    /** Public room preview query (does not require password; returns hasPassword flag only). */
     public static QueryResponse query(String rawCode) {
         String code = RelayProtocol.normalizeCode(rawCode);
         if (code == null) {
@@ -68,9 +71,50 @@ public final class LocalJoinProxy implements Closeable {
         }
     }
 
+    /**
+     * Verifies the room password against the Relay BEFORE running mod comparison,
+     * returning the latest room snapshot on success or WRONG_PASSWORD on mismatch.
+     */
+    public static QueryResponse verifyAndQuery(String rawCode, String rawPassword) {
+        String code = RelayProtocol.normalizeCode(rawCode);
+        if (code == null) {
+            return new QueryResponse(false, "INVALID_CODE", null, -1);
+        }
+        String pass = rawPassword != null ? rawPassword.trim() : "";
+        long t0 = System.nanoTime();
+        try (Socket s = new Socket()) {
+            s.setTcpNoDelay(true);
+            s.setSoTimeout(8_000);
+            s.connect(RelayEndpoint.socketAddress(), 6_000);
+            int pingMs = (int) Math.max(1L, Math.round((System.nanoTime() - t0) / 1_000_000.0));
+
+            OutputStream out = s.getOutputStream();
+            DataInputStream in = new DataInputStream(s.getInputStream());
+            RelayProtocol.writeHeader(out);
+            RelayProtocol.writeFrames(out, "AUTH " + code, pass);
+
+            String status = RelayProtocol.readFrame(in);
+            if (!"OK".equals(status)) {
+                String err = status.startsWith("ERR ") ? status.substring(4).trim() : status;
+                return new QueryResponse(false, err, null, pingMs);
+            }
+            String json = RelayProtocol.readFrame(in);
+            ModSnapshot.HostInfo info = ModSnapshot.fromJson(json);
+            return new QueryResponse(true, null, info, pingMs);
+        } catch (IOException e) {
+            return new QueryResponse(false, "RELAY_UNREACHABLE", null, -1);
+        } catch (Exception e) {
+            return new QueryResponse(false, "BAD_RESPONSE", null, -1);
+        }
+    }
+
     public static synchronized LocalJoinProxy startNew(String code) throws IOException {
+        return startNew(code, "");
+    }
+
+    public static synchronized LocalJoinProxy startNew(String code, String password) throws IOException {
         stopActive();
-        LocalJoinProxy proxy = new LocalJoinProxy(code);
+        LocalJoinProxy proxy = new LocalJoinProxy(code, password);
         activeProxy = proxy;
         return proxy;
     }
@@ -127,7 +171,7 @@ public final class LocalJoinProxy implements Closeable {
             OutputStream rOut = relaySocket.getOutputStream();
             DataInputStream rIn = new DataInputStream(relaySocket.getInputStream());
             RelayProtocol.writeHeader(rOut);
-            RelayProtocol.writeFrames(rOut, "JOIN " + code);
+            RelayProtocol.writeFrames(rOut, "JOIN " + code, password);
 
             String resp = RelayProtocol.readFrame(rIn);
             if (!"OK".equals(resp)) {

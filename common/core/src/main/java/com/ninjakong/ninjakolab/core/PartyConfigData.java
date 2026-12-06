@@ -48,6 +48,16 @@ public final class PartyConfigData {
     public boolean pvpEnabled = true;
     public int maxPlayers = 8;
     public String motd = "";
+    public boolean passwordEnabled = false;
+    public String roomPassword = "";
+
+    public boolean hasActivePassword() {
+        return passwordEnabled && roomPassword != null && !roomPassword.trim().isEmpty();
+    }
+
+    public String effectivePassword() {
+        return hasActivePassword() ? roomPassword.trim() : "";
+    }
 
     public static void setConfigDirSupplier(Supplier<Path> supplier) {
         if (supplier != null) {
@@ -93,6 +103,12 @@ public final class PartyConfigData {
         if (maxPlayers < 2) maxPlayers = 2;
         if (maxPlayers > 32) maxPlayers = 32;
         if (motd == null) motd = "";
+        if (roomPassword == null) {
+            roomPassword = "";
+        } else {
+            roomPassword = roomPassword.replace("\r", "").replace("\n", "");
+            if (roomPassword.length() > 32) roomPassword = roomPassword.substring(0, 32);
+        }
     }
 
     private static PartyConfigData load() {

@@ -237,6 +237,8 @@ final class AdminHttpServer {
                 if (body.containsKey("authMode")) payload.put("authMode", MiniJson.str(body, "authMode", ""));
                 if (body.containsKey("maxPlayers")) payload.put("maxPlayers", MiniJson.intObj(body, "maxPlayers"));
                 if (body.containsKey("motd")) payload.put("motd", MiniJson.str(body, "motd", ""));
+                if (body.containsKey("passwordEnabled")) payload.put("passwordEnabled", MiniJson.boolObj(body, "passwordEnabled"));
+                if (body.containsKey("roomPassword")) payload.put("roomPassword", MiniJson.str(body, "roomPassword", ""));
                 if (body.containsKey("applyGameModeToAll")) {
                     payload.put("applyGameModeToAll", MiniJson.boolObj(body, "applyGameModeToAll"));
                 }

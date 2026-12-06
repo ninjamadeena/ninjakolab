@@ -27,7 +27,9 @@ public final class AdminProtocol {
             String motd,
             Boolean applyGameModeToAll,
             String command,
-            String message
+            String message,
+            Boolean passwordEnabled,
+            String roomPassword
     ) {
     }
 

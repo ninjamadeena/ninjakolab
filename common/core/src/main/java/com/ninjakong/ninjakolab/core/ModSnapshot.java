@@ -74,7 +74,9 @@ public final class ModSnapshot {
             String gameMode,
             Boolean allowCheats,
             Boolean pvpEnabled,
-            List<PlayerEntry> players
+            List<PlayerEntry> players,
+            Boolean hasPassword,
+            String roomPassword
     ) {
         public HostInfo(
                 String host,
@@ -86,7 +88,11 @@ public final class ModSnapshot {
                 List<ModEntry> mods
         ) {
             this(host, motd, mc, authMode, onlinePlayers, maxPlayers, mods,
-                    null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, false, null);
+        }
+
+        public boolean isPasswordProtected() {
+            return Boolean.TRUE.equals(hasPassword);
         }
     }
 

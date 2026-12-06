@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.ninjakong.ninjakolab'
-version = '6.7.3'
+version = rootProject.mod_version
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 

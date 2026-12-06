@@ -9,8 +9,10 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -361,7 +363,8 @@ public final class RelayServer {
             switch (cmd[0]) {
                 case "HOST" -> handleHost(s, in, out);
                 case "QUERY" -> handleQuery(s, out, cmd);
-                case "JOIN" -> handleJoin(s, out, cmd);
+                case "AUTH" -> handleAuth(s, in, out, cmd);
+                case "JOIN" -> handleJoin(s, in, out, cmd);
                 case "DATA" -> keepOpen = handleData(s, cmd);
                 case "PING" -> Protocol.writeFrames(out, "PONG");
                 default -> Protocol.writeFrames(out, "ERR UNKNOWN_COMMAND");
@@ -421,7 +424,7 @@ public final class RelayServer {
                     } catch (NumberFormatException ignored) {
                     }
                 } else if (frame.equals("INFO")) {
-                    session.info = Protocol.readFrame(in);
+                    session.updateInfo(Protocol.readFrame(in));
                 } else if (frame.startsWith("ADMIN_ACK ")) {
                     handleAdminAck(session, frame.substring(10));
                 } else if (frame.equals("BYE")) {
@@ -492,12 +495,40 @@ public final class RelayServer {
     private void handleQuery(Socket s, OutputStream out, String[] cmd) throws IOException {
         HostSession host = lookup(s, out, cmd);
         if (host == null) return;
-        Protocol.writeFrames(out, "OK", host.info);
+        Protocol.writeFrames(out, "OK", host.publicInfo);
     }
 
-    private void handleJoin(Socket client, OutputStream out, String[] cmd) throws IOException {
+    private void handleAuth(Socket s, DataInputStream in, OutputStream out, String[] cmd) throws IOException {
+        String providedPass = Protocol.readFrame(in);
+        HostSession host = lookup(s, out, cmd);
+        if (host == null) return;
+        if (!verifyRoomPassword(host, providedPass)) {
+            registerBadCode(s.getInetAddress());
+            Protocol.writeFrames(out, "ERR WRONG_PASSWORD");
+            return;
+        }
+        Protocol.writeFrames(out, "OK", host.publicInfo);
+    }
+
+    private static boolean verifyRoomPassword(HostSession host, String provided) {
+        String expected = host.roomPassword;
+        if (expected == null || expected.isEmpty()) return true;
+        String clean = provided != null ? provided.trim() : "";
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                clean.getBytes(StandardCharsets.UTF_8)
+        );
+    }
+
+    private void handleJoin(Socket client, DataInputStream in, OutputStream out, String[] cmd) throws IOException {
+        String providedPass = Protocol.readFrame(in);
         HostSession host = lookup(client, out, cmd);
         if (host == null) return;
+        if (!verifyRoomPassword(host, providedPass)) {
+            registerBadCode(client.getInetAddress());
+            Protocol.writeFrames(out, "ERR WRONG_PASSWORD");
+            return;
+        }
         if (host.tunnels.get() >= MAX_TUNNELS_PER_HOST) {
             Protocol.writeFrames(out, "ERR FULL");
             return;
@@ -742,6 +773,8 @@ public final class RelayServer {
             room.put("players", players != null ? players : List.of());
             room.put("mods", mods != null ? mods : List.of());
             room.put("adminSupported", adminSupported);
+            room.put("hasPassword", !h.roomPassword.isEmpty());
+            room.put("roomPassword", h.roomPassword);
 
             List<Map<String, Object>> conns = new ArrayList<>();
             for (TunnelInfo ti : h.activeConnections.values()) {
@@ -929,6 +962,8 @@ public final class RelayServer {
         final Map<Long, TunnelInfo> activeConnections = new ConcurrentHashMap<>();
         final Map<String, CompletableFuture<AdminResult>> pendingAdmin = new ConcurrentHashMap<>();
         volatile String info;
+        volatile String publicInfo;
+        volatile String roomPassword = "";
         volatile int hostPingMs = -1;
         volatile long lastSeen = System.currentTimeMillis();
         volatile boolean closed;
@@ -938,7 +973,23 @@ public final class RelayServer {
             this.socket = socket;
             this.out = out;
             this.ip = ip;
-            this.info = info;
+            updateInfo(info);
+        }
+
+        void updateInfo(String rawInfo) {
+            this.info = rawInfo;
+            Map<String, Object> parsed = MiniJson.parseObject(rawInfo);
+            if (parsed == null) {
+                this.roomPassword = "";
+                this.publicInfo = rawInfo != null ? rawInfo : "{}";
+                return;
+            }
+            String pw = MiniJson.str(parsed, "roomPassword", "").replace("\r", "").replace("\n", "").trim();
+            if (pw.length() > 32) pw = pw.substring(0, 32);
+            this.roomPassword = pw;
+            parsed.remove("roomPassword");
+            parsed.put("hasPassword", !pw.isEmpty());
+            this.publicInfo = MiniJson.stringify(parsed);
         }
 
         synchronized void send(String frame) throws IOException {

@@ -1050,7 +1050,7 @@
           </svg>
         </div>
         <div>
-          <h1>NinjaKolab Relay Admin <span class="badge badge-cyan" id="serverVerBadge">v6.7.1</span></h1>
+          <h1>NinjaKolab Relay Admin <span class="badge badge-cyan" id="serverVerBadge">v6.7.3</span></h1>
           <div class="brand-meta">
             <span><span class="live-dot"></span> <span data-i18n="relayOnline">ออนไลน์</span></span>
             <span>•</span>
@@ -1127,6 +1127,8 @@
               <div class="detail-title-row">
                 <span class="code-badge code-badge-lg" id="dCode">#0000</span>
                 <button class="btn btn-sm" id="dCopyCodeBtn" type="button">📋 <span data-i18n="copyCode">คัดลอกเลขห้อง</span></button>
+                <span class="badge badge-cracked hidden" id="dPassBadge" style="font-size:13px;padding:5px 11px;font-family:var(--mono);cursor:pointer;"></span>
+                <span class="badge badge-muted hidden" id="dNoPassBadge" style="font-size:12px;padding:4px 9px;">🔓 <span data-i18n="noPassTag">ไม่มีรหัส</span></span>
                 <h2 class="detail-motd" id="dMotd">Party</h2>
               </div>
               <div class="detail-sub-grid" id="dHostSummary"></div>
@@ -1137,7 +1139,7 @@
           </div>
 
           <div class="legacy-banner hidden" id="dLegacyBanner" data-i18n="legacyNotice">
-            ⚠ ห้องนี้เปิดจากม็อดเวอร์ชันเก่าที่ยังไม่รองรับคำสั่งควบคุมระยะไกล (การปรับตั้งค่า/เตะรายคนต้องใช้ม็อด v6.7.1 รุ่นอัปเดต แต่ยังสั่งปิดห้องได้ทันที)
+            ⚠ ห้องนี้เปิดจากม็อดเวอร์ชันเก่าที่ยังไม่รองรับคำสั่งควบคุมระยะไกล (การปรับตั้งค่า/เตะรายคนต้องใช้ม็อด v6.7.3 รุ่นอัปเดต แต่ยังสั่งปิดห้องได้ทันที)
           </div>
 
           <div class="tabs">
@@ -1221,6 +1223,22 @@
                 <div>
                   <label class="input-label" for="setMotd" data-i18n="motdLabel">ชื่อห้องปาร์ตี้ (MOTD)</label>
                   <input class="text-input compact" id="setMotd" maxlength="48" placeholder="Party Name" />
+                </div>
+
+                <div class="field-full">
+                  <div class="toggle-row" style="flex-wrap:wrap;gap:10px;">
+                    <div class="toggle-info">
+                      <strong data-i18n="roomPassLabel">🔒 รหัสผ่านเข้าห้อง (Room Password)</strong>
+                      <span data-i18n="roomPassSub">เปิดเพื่อบังคับให้คนเข้ากรอกรหัสผ่านก่อนตรวจม็อด</span>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" id="setPasswordEnabled" />
+                      <span class="slider"></span>
+                    </label>
+                    <div id="setPasswordWrap" class="hidden" style="width:100%;margin-top:4px;">
+                      <input class="text-input compact" id="setRoomPassword" maxlength="32" style="font-family:var(--mono);" data-i18n-placeholder="roomPassPlaceholder" placeholder="ตั้งรหัสผ่านห้อง..." />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1338,7 +1356,7 @@
         noRoomsSub: "เมื่อมีคนเปิด Party Code ห้องจะปรากฏที่นี่อัตโนมัติ",
         copyCode: "คัดลอกเลขห้อง",
         closeRoom: "สั่งปิดห้องนี้",
-        legacyNotice: "⚠ ห้องนี้เปิดจากม็อดเวอร์ชันเก่าที่ยังไม่รองรับคำสั่งควบคุมระยะไกล (การปรับตั้งค่า/เตะรายคนต้องใช้ม็อด v6.7.1 รุ่นอัปเดต แต่ยังสั่งปิดห้องได้ทันที)",
+        legacyNotice: "⚠ ห้องนี้เปิดจากม็อดเวอร์ชันเก่าที่ยังไม่รองรับคำสั่งควบคุมระยะไกล (การปรับตั้งค่า/เตะรายคนต้องใช้ม็อด v6.7.3 รุ่นอัปเดต แต่ยังสั่งปิดห้องได้ทันที)",
         tabManage: "ตั้งค่า & ผู้เล่น",
         tabConsole: "คำสั่ง & ประกาศ",
         tabMods: "ม็อด & การเชื่อมต่อ",
@@ -1382,6 +1400,11 @@
         cheatsOff: "คำสั่ง: ปิด",
         clientOnly: "Client-Only",
         requiredMod: "Required",
+        roomPassLabel: "🔒 รหัสผ่านเข้าห้อง (Room Password)",
+        roomPassSub: "เปิดเพื่อบังคับให้คนเข้ากรอกรหัสผ่านก่อนตรวจม็อด",
+        roomPassPlaceholder: "ตั้งรหัสผ่านห้อง...",
+        passPrefix: "รหัส",
+        noPassTag: "ไม่มีรหัส",
       },
       en: {
         loginSub: "Enter admin password to manage Relay rooms",
@@ -1448,6 +1471,11 @@
         cheatsOff: "Cheats: OFF",
         clientOnly: "Client-Only",
         requiredMod: "Required",
+        roomPassLabel: "🔒 Room Password",
+        roomPassSub: "Require guests to enter a password before mod check",
+        roomPassPlaceholder: "Enter room password...",
+        passPrefix: "Pass",
+        noPassTag: "No Password",
       }
     };
 
@@ -1467,6 +1495,8 @@
         authMode: "BOTH",
         maxPlayers: 8,
         motd: "",
+        passwordEnabled: false,
+        roomPassword: "",
         applyGameModeToAll: false
       },
       modalHandler: null,
@@ -1622,7 +1652,7 @@
       const rooms = data.rooms || [];
       const logs = data.logs || [];
 
-      $("serverVerBadge").textContent = "v" + (srv.version || "6.7.1");
+      $("serverVerBadge").textContent = "v" + (srv.version || "6.7.3");
       $("serverUptimeText").textContent = "Uptime: " + fmtDuration(srv.uptimeMs);
       $("serverPortText").textContent = "TCP :" + (srv.relayPort || 25700);
 
@@ -1685,10 +1715,16 @@
         const cheatsBadge = r.allowCheats
           ? `<span class="badge badge-cyan">${esc(t("cheatsOn"))}</span>`
           : `<span class="badge badge-muted">${esc(t("cheatsOff"))}</span>`;
+        const passBadge = r.hasPassword
+          ? `<span class="badge badge-cracked" style="font-family:var(--mono);">🔒 ${esc(t("passPrefix"))}: ${esc(r.roomPassword || "***")}</span>`
+          : `<span class="badge badge-muted">🔓 ${esc(t("noPassTag"))}</span>`;
         return `
           <div class="room-item ${active}" data-code="${esc(r.code)}">
             <div class="room-item-top">
-              <span class="code-badge">#${esc(r.code)}</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="code-badge">#${esc(r.code)}</span>
+                ${passBadge}
+              </div>
               <span style="font-size:12px;font-weight:700;color:#e2e8f0;">👥 ${r.onlinePlayers}/${r.maxPlayers}</span>
             </div>
             <div class="room-motd">${esc(r.motd || (r.host + "'s Party"))}</div>
@@ -1730,6 +1766,8 @@
         authMode: (room.authMode || "BOTH").toUpperCase(),
         maxPlayers: Math.max(2, Math.min(32, Number(room.maxPlayers) || 8)),
         motd: room.motd || "",
+        passwordEnabled: !!room.hasPassword,
+        roomPassword: room.roomPassword || "",
         applyGameModeToAll: false
       };
       renderSettingsControls();
@@ -1747,6 +1785,9 @@
       $("setMaxPlayers").value = state.form.maxPlayers;
       $("setMaxPlayersVal").textContent = state.form.maxPlayers;
       $("setMotd").value = state.form.motd;
+      $("setPasswordEnabled").checked = !!state.form.passwordEnabled;
+      $("setRoomPassword").value = state.form.roomPassword || "";
+      $("setPasswordWrap").classList.toggle("hidden", !state.form.passwordEnabled);
       $("applyGmAllCheck").checked = !!state.form.applyGameModeToAll;
       $("unsavedBadge").classList.toggle("hidden", !state.settingsDirty);
     }
@@ -1767,6 +1808,17 @@
       $("dCode").textContent = "#" + room.code;
       $("dMotd").textContent = room.motd || (room.host + "'s Party");
       $("dLegacyBanner").classList.toggle("hidden", !!room.adminSupported);
+
+      if (room.hasPassword && room.roomPassword) {
+        $("dPassBadge").textContent = `🔒 ${t("passPrefix")}: ${room.roomPassword}`;
+        $("dPassBadge").onclick = () => copyText(room.roomPassword);
+        $("dPassBadge").title = t("copied");
+        $("dPassBadge").classList.remove("hidden");
+        $("dNoPassBadge").classList.add("hidden");
+      } else {
+        $("dPassBadge").classList.add("hidden");
+        $("dNoPassBadge").classList.remove("hidden");
+      }
 
       $("dHostSummary").innerHTML = `
         <span>👑 <strong>${esc(room.host)}</strong> ${accountBadgeHtml(room.hostPremium)}</span>
@@ -2029,6 +2081,12 @@
     $("maxMinusBtn").addEventListener("click", () => { state.form.maxPlayers = Math.max(2, state.form.maxPlayers - 1); markDirty(); });
     $("maxPlusBtn").addEventListener("click", () => { state.form.maxPlayers = Math.min(32, state.form.maxPlayers + 1); markDirty(); });
     $("setMotd").addEventListener("input", e => { state.form.motd = e.target.value; markDirty(); });
+    $("setPasswordEnabled").addEventListener("change", e => {
+      state.form.passwordEnabled = e.target.checked;
+      markDirty();
+      if (e.target.checked) setTimeout(() => $("setRoomPassword").focus(), 20);
+    });
+    $("setRoomPassword").addEventListener("input", e => { state.form.roomPassword = e.target.value; markDirty(); });
 
     $("saveSettingsBtn").addEventListener("click", async () => {
       if (!state.selectedCode) return;

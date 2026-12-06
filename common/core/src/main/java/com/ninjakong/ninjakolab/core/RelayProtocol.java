@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
  */
 public final class RelayProtocol {
     public static final int MAGIC = 0x4E4B4C42; // "NKLB"
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
     public static final int MAX_FRAME = 512 * 1024;
     public static final String CODE_ALPHABET = "0123456789";
     public static final int CODE_LENGTH = 4;

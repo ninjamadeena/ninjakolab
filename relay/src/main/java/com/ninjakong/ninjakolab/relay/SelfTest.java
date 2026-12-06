@@ -26,9 +26,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
 /**
- * End-to-end test of the 4-digit relay + Admin HTTP Web Dashboard + remote room control.
+ * End-to-end test of the v6.7.3 (Protocol v3) 4-digit relay:
+ * room password verification (AUTH + JOIN), password secrecy on QUERY, Admin Web Dashboard,
+ * protocol v2 rejection (< 6.7.3), and shared single-agent ngrok management.
  */
 public final class SelfTest {
+    private static final String TEST_PASS = "secret99";
     private static int failures = 0;
 
     public static void main(String[] args) throws Exception {
@@ -64,26 +67,54 @@ public final class SelfTest {
             }
         });
 
-        FakeHost host = new FakeHost(port, game.getLocalPort());
+        FakeHost host = new FakeHost(port, game.getLocalPort(), TEST_PASS);
         String code = host.code.get(5, TimeUnit.SECONDS);
         check(code != null && code.matches("[0-9]{4}"), "host received 4-digit numeric code " + code);
 
-        // QUERY
+        // QUERY must return hasPassword=true and MUST NOT leak roomPassword!
         try (Socket s = connect(port)) {
             DataInputStream in = new DataInputStream(s.getInputStream());
             Protocol.writeFrames(s.getOutputStream(), "QUERY " + code);
             check(Protocol.readFrame(in).equals("OK"), "query ok");
-            check(Protocol.readFrame(in).contains("\"host\":\"Tester\""), "query returns host info");
+            String pubJson = Protocol.readFrame(in);
+            check(pubJson.contains("\"host\":\"Tester\"") && pubJson.contains("\"hasPassword\":true"),
+                    "query returns host info + hasPassword=true");
+            check(!pubJson.contains(TEST_PASS) && !pubJson.contains("roomPassword"),
+                    "query never leaks roomPassword publicly");
+        }
+
+        // AUTH with wrong password rejected BEFORE mod check
+        try (Socket s = connect(port)) {
+            DataInputStream in = new DataInputStream(s.getInputStream());
+            Protocol.writeFrames(s.getOutputStream(), "AUTH " + code, "wrongpass");
+            check(Protocol.readFrame(in).equals("ERR WRONG_PASSWORD"), "AUTH rejects wrong room password");
+        }
+
+        // AUTH with correct password succeeds
+        try (Socket s = connect(port)) {
+            DataInputStream in = new DataInputStream(s.getInputStream());
+            Protocol.writeFrames(s.getOutputStream(), "AUTH " + code, TEST_PASS);
+            check(Protocol.readFrame(in).equals("OK"), "AUTH accepts correct room password");
+            String authedInfo = Protocol.readFrame(in);
+            check(authedInfo.contains("\"host\":\"Tester\"") && !authedInfo.contains(TEST_PASS),
+                    "AUTH returns sanitized room info");
+        }
+
+        // JOIN with wrong password rejected even if client tries to bypass AUTH
+        try (Socket s = connect(port)) {
+            DataInputStream in = new DataInputStream(s.getInputStream());
+            Protocol.writeFrames(s.getOutputStream(), "JOIN " + code, "wrongpass");
+            check(Protocol.readFrame(in).equals("ERR WRONG_PASSWORD"), "JOIN rejects wrong room password");
         }
 
         // Unknown / non-numeric code
         try (Socket s = connect(port)) {
-            Protocol.writeFrames(s.getOutputStream(), "JOIN ABCD");
+            Protocol.writeFrames(s.getOutputStream(), "JOIN ABCD", "");
             check(Protocol.readFrame(new DataInputStream(s.getInputStream())).equals("ERR NOT_FOUND"), "non-numeric code rejected");
         }
 
-        // Two joiners at the same time
-        try (Socket a = joiner(port, code); Socket b = joiner(port, code)) {
+        // Two joiners at the same time with correct password
+        try (Socket a = joiner(port, code, TEST_PASS); Socket b = joiner(port, code, TEST_PASS)) {
             long t0 = System.nanoTime();
             a.getOutputStream().write("hello".getBytes());
             b.getOutputStream().write("world".getBytes());
@@ -131,15 +162,17 @@ public final class SelfTest {
         Map<String, Object> room0 = (Map<String, Object>) rooms.get(0);
         check(code.equals(room0.get("code"))
                 && Boolean.TRUE.equals(room0.get("hostPremium"))
-                && "NeoForge".equals(room0.get("loader")),
-                "room detail includes code, hostPremium=true, loader=NeoForge");
+                && "NeoForge".equals(room0.get("loader"))
+                && Boolean.TRUE.equals(room0.get("hasPassword"))
+                && TEST_PASS.equals(room0.get("roomPassword")),
+                "admin overview shows code, hostPremium=true, loader=NeoForge, hasPassword=true, and roomPassword");
 
-        // Admin settings update
+        // Admin settings update (including room password update)
         HttpResponse<String> setRes = http.send(HttpRequest.newBuilder(URI.create(base + "/api/rooms/" + code + "/settings"))
                 .header("Authorization", "Bearer " + token)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(
-                        "{\"gameMode\":\"creative\",\"allowCheats\":true,\"maxPlayers\":16,\"pvpEnabled\":false}"))
+                        "{\"gameMode\":\"creative\",\"allowCheats\":true,\"maxPlayers\":16,\"pvpEnabled\":false,\"passwordEnabled\":true,\"roomPassword\":\"newpass\"}"))
                 .build(), HttpResponse.BodyHandlers.ofString());
         check(setRes.statusCode() == 200 && setRes.body().contains("\"ok\":true"), "admin settings command succeeded");
 
@@ -151,7 +184,7 @@ public final class SelfTest {
                 .build(), HttpResponse.BodyHandlers.ofString());
         check(kickRes.statusCode() == 200 && kickRes.body().contains("\"ok\":true"), "admin kick command succeeded");
 
-        // Admin player game mode & command & say
+        // Admin player game mode & command
         HttpResponse<String> gmRes = http.send(HttpRequest.newBuilder(URI.create(base + "/api/rooms/" + code + "/player-gamemode"))
                 .header("Authorization", "Bearer " + token)
                 .header("Content-Type", "application/json")
@@ -173,7 +206,7 @@ public final class SelfTest {
                 "host received all admin actions: " + host.receivedActions);
 
         // Admin close room immediately disconnects active joiner tunnel
-        try (Socket activeJoiner = joiner(port, code)) {
+        try (Socket activeJoiner = joiner(port, code, TEST_PASS)) {
             activeJoiner.getOutputStream().write("ping!".getBytes());
             check(read(activeJoiner, 5).equals("PING!"), "active joiner connected before admin close");
             activeJoiner.setSoTimeout(3000);
@@ -198,13 +231,14 @@ public final class SelfTest {
             check(Protocol.readFrame(new DataInputStream(s.getInputStream())).equals("ERR NOT_FOUND"), "old code removed after admin close");
         }
 
-        // Wrong protocol version
+        // Protocol v2 (< 6.7.3) MUST be strictly rejected with ERR PROTOCOL 3!
         try (Socket s = new Socket("127.0.0.1", port)) {
-            s.getOutputStream().write(new byte[]{0x4E, 0x4B, 0x4C, 0x42, 0, 0, 0, 99});
-            check(Protocol.readFrame(new DataInputStream(s.getInputStream())).startsWith("ERR PROTOCOL"), "protocol mismatch reported");
+            s.getOutputStream().write(new byte[]{0x4E, 0x4B, 0x4C, 0x42, 0, 0, 0, 2});
+            String err = Protocol.readFrame(new DataInputStream(s.getInputStream()));
+            check("ERR PROTOCOL 3".equals(err), "old mod (< 6.7.3 / protocol 2) strictly blocked: " + err);
         }
 
-        // Verify NgrokManager strictly filters by adminPort and NEVER hijacks another app's ngrok tunnel (e.g. Python on :5000)
+        // Verify NgrokManager strictly filters by adminPort and shares single running ngrok agent
         String pythonOnlyTunnels = """
                 {"tunnels":[{"public_url":"https://python-app.ngrok-free.app","config":{"addr":"http://localhost:5000"}}]}
                 """;
@@ -220,9 +254,6 @@ public final class SelfTest {
         check("https://ninjakolab-admin.ngrok-free.app".equals(NgrokManager.extractMatchingHttpsUrl(mixedTunnels, 25780)),
                 "ngrok selects ONLY the tunnel forwarding to adminPort 25780");
 
-        // End-to-end test: shared single ngrok agent already running a Python app (:5000) ->
-        // NgrokManager dynamically creates a 2nd endpoint ('ninjakolab-admin' -> :25780),
-        // ignores Python's URL, and deletes ONLY 'ninjakolab-admin' on stop().
         Map<String, Map<String, Object>> mockTunnels = new ConcurrentHashMap<>();
         mockTunnels.put("python-app", Map.of(
                 "name", "python-app",
@@ -298,9 +329,9 @@ public final class SelfTest {
         return s;
     }
 
-    static Socket joiner(int port, String code) throws IOException {
+    static Socket joiner(int port, String code, String password) throws IOException {
         Socket s = connect(port);
-        Protocol.writeFrames(s.getOutputStream(), "JOIN " + code);
+        Protocol.writeFrames(s.getOutputStream(), "JOIN " + code, password);
         String r = Protocol.readFrame(new DataInputStream(s.getInputStream()));
         check(r.equals("OK"), "join accepted (" + r + ")");
         return s;
@@ -322,19 +353,19 @@ public final class SelfTest {
         final List<String> receivedActions = new CopyOnWriteArrayList<>();
         final Socket control;
 
-        FakeHost(int relayPort, int gamePort) throws IOException {
+        FakeHost(int relayPort, int gamePort, String roomPassword) throws IOException {
             this.control = connect(relayPort);
             control.setSoTimeout(0);
-            String hostInfo = """
+            String hostInfo = ("""
                     {"host":"Tester","motd":"Tester's Party","mc":"1.21.1","loader":"NeoForge","authMode":"BOTH",
                     "onlinePlayers":2,"maxPlayers":8,"hostPremium":true,"hostUuid":"11111111-1111-4111-8111-111111111111",
-                    "gameMode":"survival","allowCheats":false,"pvpEnabled":true,
+                    "gameMode":"survival","allowCheats":false,"pvpEnabled":true,"hasPassword":true,"roomPassword":"%s",
                     "players":[
                       {"name":"Tester","uuid":"11111111-1111-4111-8111-111111111111","premium":true,"owner":true,"gameMode":"survival","pingMs":18},
                       {"name":"CrackedFriend","uuid":"22222222-2222-3222-8222-222222222222","premium":false,"owner":false,"gameMode":"survival","pingMs":42}
                     ],
-                    "mods":[{"id":"ninjakolab","name":"NinjaKolab","version":"6.7.1","clientOnly":false}]}
-                    """.replace("\n", "");
+                    "mods":[{"id":"ninjakolab","name":"NinjaKolab","version":"6.7.3","clientOnly":false}]}
+                    """).formatted(roomPassword).replace("\n", "");
             Protocol.writeFrames(control.getOutputStream(), "HOST", hostInfo);
             Thread.ofVirtual().start(() -> {
                 try {

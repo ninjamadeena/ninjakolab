@@ -72,6 +72,11 @@ public final class PartySessionManager {
         }
 
         PartyConfigData cfg = PartyConfigData.get();
+        if (cfg.passwordEnabled && cfg.effectivePassword().isEmpty()) {
+            HostRelayClient.setError("ninjakolab.host.err.password_empty", null);
+            if (onStateChange != null) onStateChange.run();
+            return;
+        }
         cfg.save();
 
         mc.execute(() -> {
@@ -237,6 +242,13 @@ public final class PartySessionManager {
                 if (cmd.motd() != null) {
                     String m = cmd.motd().trim();
                     cfg.motd = m.length() > 48 ? m.substring(0, 48) : m;
+                }
+                if (cmd.passwordEnabled() != null) {
+                    cfg.passwordEnabled = cmd.passwordEnabled();
+                }
+                if (cmd.roomPassword() != null) {
+                    String pw = cmd.roomPassword().replace("\r", "").replace("\n", "").trim();
+                    cfg.roomPassword = pw.length() > 32 ? pw.substring(0, 32) : pw;
                 }
                 cfg.save();
 
@@ -466,7 +478,9 @@ public final class PartySessionManager {
                 cfg.gameMode,
                 cfg.allowCheats,
                 cfg.pvpEnabled,
-                players
+                players,
+                cfg.hasActivePassword(),
+                cfg.effectivePassword()
         );
         return ModSnapshot.toJson(info);
     }
