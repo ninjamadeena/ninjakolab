@@ -23,7 +23,7 @@ import java.util.concurrent.Executors;
  * <p>
  * Password-only login (no username — configured via {@code --admin-pass} or {@code ADMIN_PASS}), HttpOnly session cookie
  * + Bearer token support, brute-force throttling, and full REST API for live room control.
- * Intended to be bound to {@code 127.0.0.1} and exposed over HTTPS via ngrok.
+ * Intended to be bound to {@code 127.0.0.1} and exposed over HTTPS via Caddy reverse proxy.
  */
 final class AdminHttpServer {
     private static final String COOKIE_NAME = "nk_admin";

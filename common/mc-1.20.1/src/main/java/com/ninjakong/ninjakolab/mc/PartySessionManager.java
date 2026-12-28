@@ -5,6 +5,7 @@ import com.ninjakong.ninjakolab.core.HostRelayClient;
 import com.ninjakong.ninjakolab.core.ModSnapshot;
 import com.ninjakong.ninjakolab.core.PartyConfigData;
 import com.ninjakong.ninjakolab.core.PingStore;
+import com.ninjakong.ninjakolab.core.VoiceChatBridge;
 import net.minecraft.ChatFormatting;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
@@ -462,6 +463,7 @@ public final class PartySessionManager {
         PlatformBridge bridge = NinjaKolabPlatform.get();
         List<ModSnapshot.ModEntry> mods = bridge != null ? bridge.collectInstalledMods() : List.of();
         String loader = bridge != null ? bridge.getLoaderName() : "Unknown";
+        int voicePort = VoiceChatBridge.detectLocalVoicePort(server.getPort());
         ModSnapshot.HostInfo info = new ModSnapshot.HostInfo(
                 hostName,
                 motd,
@@ -478,7 +480,8 @@ public final class PartySessionManager {
                 cfg.pvpEnabled,
                 players,
                 cfg.hasActivePassword(),
-                cfg.effectivePassword()
+                cfg.effectivePassword(),
+                voicePort
         );
         return ModSnapshot.toJson(info);
     }

@@ -52,6 +52,7 @@ public final class HostRelayClient {
     private static volatile String lastErrorKey = null;
     private static volatile String lastErrorArg = null;
     private static volatile Socket controlSocket = null;
+    private static volatile HostVoiceUdpRelay voiceUdpRelay = null;
     private static volatile int localGamePort = -1;
     private static volatile int serverPingMs = -1;
     private static volatile long lastStandalonePingTime = 0;
@@ -195,9 +196,15 @@ public final class HostRelayClient {
 
         final Socket ctrl = controlSocket;
         controlSocket = null;
+        final HostVoiceUdpRelay voiceRelay = voiceUdpRelay;
+        voiceUdpRelay = null;
         final List<Socket> tunnelsToClose = new ArrayList<>(activeTunnelSockets);
         activeTunnelSockets.clear();
         activeTunnels.set(0);
+
+        if (voiceRelay != null) {
+            voiceRelay.close();
+        }
 
         if (kickRemotePlayers != null) {
             kickRemotePlayers.run();
@@ -260,13 +267,34 @@ public final class HostRelayClient {
                 return;
             }
 
-            String code = reply.substring(3).trim();
+            String[] okParts = reply.substring(3).trim().split(" ");
+            String code = okParts[0].trim();
+            long hostUdpToken = 0L;
+            if (okParts.length >= 2) {
+                try {
+                    hostUdpToken = Long.parseUnsignedLong(okParts[1].trim(), 16);
+                } catch (NumberFormatException ignored) {
+                }
+            }
             controlSocket = s;
             activeCode = code;
             state = State.ACTIVE;
             lastErrorKey = null;
             lastErrorArg = null;
             opened = true;
+
+            if (hostUdpToken != 0L && VoiceChatBridge.isVoiceChatInstalled()) {
+                try {
+                    HostVoiceUdpRelay vr = new HostVoiceUdpRelay(
+                            hostUdpToken,
+                            () -> VoiceChatBridge.detectLocalVoicePort(localGamePort)
+                    );
+                    HostVoiceUdpRelay prev = voiceUdpRelay;
+                    voiceUdpRelay = vr;
+                    if (prev != null) prev.close();
+                } catch (IOException ignored) {
+                }
+            }
 
             measureServerPingAsync();
             callbacks.onOpened(code);
@@ -330,6 +358,9 @@ public final class HostRelayClient {
                 controlSocket = null;
             }
             if (shouldRun.getAndSet(false) || opened) {
+                HostVoiceUdpRelay vr = voiceUdpRelay;
+                voiceUdpRelay = null;
+                if (vr != null) vr.close();
                 callbacks.kickAllRemotePlayers();
                 List<Socket> copy = new ArrayList<>(activeTunnelSockets);
                 activeTunnelSockets.clear();

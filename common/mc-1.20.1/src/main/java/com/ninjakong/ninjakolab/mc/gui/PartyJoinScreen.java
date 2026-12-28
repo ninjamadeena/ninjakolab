@@ -249,7 +249,8 @@ public class PartyJoinScreen extends Screen {
     private void connectThroughProxy(String normalizedCode, String password, ModSnapshot.HostInfo hostInfo) {
         if (this.minecraft == null) return;
         try {
-            LocalJoinProxy proxy = LocalJoinProxy.startNew(normalizedCode, password);
+            int hostVoicePort = hostInfo != null ? hostInfo.safeVoicePort() : 0;
+            LocalJoinProxy proxy = LocalJoinProxy.startNew(normalizedCode, password, hostVoicePort);
             int port = proxy.getLocalPort();
             String roomTitle = (hostInfo != null && hostInfo.motd() != null && !hostInfo.motd().isBlank())
                     ? hostInfo.motd()

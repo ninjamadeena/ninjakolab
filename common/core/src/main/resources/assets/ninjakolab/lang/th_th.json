@@ -26,7 +26,7 @@
   "ninjakolab.join.err.wrong_password": "รหัสผ่านห้องไม่ถูกต้อง",
   "ninjakolab.join.err.rate_limit": "ใส่รหัสผิดบ่อยเกินไป รอสักครู่",
   "ninjakolab.join.err.server_unreachable": "เชื่อมต่อเซิร์ฟเวอร์กลางไม่ได้",
-  "ninjakolab.join.err.protocol": "เวอร์ชันม็อดเก่า กรุณาอัปเดตเป็น v6.7.3+",
+  "ninjakolab.join.err.protocol": "เวอร์ชันม็อดเก่า กรุณาอัปเดตเป็น v6.7.5+",
   "ninjakolab.join.err.full": "ห้องนี้ผู้เล่นเต็มแล้ว",
   "ninjakolab.join.err.proxy_failed": "เริ่มการเชื่อมต่อไม่สำเร็จ",
   "ninjakolab.join.err.unknown": "เกิดข้อผิดพลาดในการเชื่อมต่อ",
@@ -69,7 +69,7 @@
   "ninjakolab.host.err.local_port": "เปิดพอร์ตในเครื่องไม่สำเร็จ",
   "ninjakolab.host.err.unreachable": "เชื่อมต่อเซิร์ฟเวอร์กลางไม่ได้",
   "ninjakolab.host.err.too_many_hosts": "เปิดห้องพร้อมกันเกินจำนวนที่กำหนด",
-  "ninjakolab.host.err.protocol": "เวอร์ชันม็อดเก่า กรุณาอัปเดตเป็น v6.7.3+",
+  "ninjakolab.host.err.protocol": "เวอร์ชันม็อดเก่า กรุณาอัปเดตเป็น v6.7.5+",
   "ninjakolab.host.err.generic": "เปิดห้องไม่ได้: %s",
 
   "ninjakolab.auth.both": "แท้ + ปลอม",

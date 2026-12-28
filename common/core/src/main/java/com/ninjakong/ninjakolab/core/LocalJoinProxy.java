@@ -22,6 +22,7 @@ public final class LocalJoinProxy implements Closeable {
     private final String code;
     private final String password;
     private final ServerSocket localServer;
+    private final JoinerVoiceUdpProxy voiceProxy;
     private final Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
     private final long createdAt = System.currentTimeMillis();
     private final AtomicBoolean closed = new AtomicBoolean(false);
@@ -29,12 +30,13 @@ public final class LocalJoinProxy implements Closeable {
     public record QueryResponse(boolean ok, String errorCode, ModSnapshot.HostInfo hostInfo, int pingMs) {
     }
 
-    private LocalJoinProxy(String code, String password) throws IOException {
+    private LocalJoinProxy(String code, String password, int hostVoicePort) throws IOException {
         this.code = code;
         this.password = password != null ? password : "";
         // Bind explicitly to IPv4 127.0.0.1 even when Minecraft launches with -Djava.net.preferIPv6Addresses=system
         InetAddress ipv4Loopback = InetAddress.getByAddress("127.0.0.1", new byte[]{127, 0, 0, 1});
         this.localServer = new ServerSocket(0, 50, ipv4Loopback);
+        this.voiceProxy = JoinerVoiceUdpProxy.tryStart(hostVoicePort);
         RelayProtocol.spawnDaemon("NinjaKolab-JoinProxy-" + code, this::acceptLoop);
     }
 
@@ -109,12 +111,16 @@ public final class LocalJoinProxy implements Closeable {
     }
 
     public static synchronized LocalJoinProxy startNew(String code) throws IOException {
-        return startNew(code, "");
+        return startNew(code, "", 0);
     }
 
     public static synchronized LocalJoinProxy startNew(String code, String password) throws IOException {
+        return startNew(code, password, 0);
+    }
+
+    public static synchronized LocalJoinProxy startNew(String code, String password, int hostVoicePort) throws IOException {
         stopActive();
-        LocalJoinProxy proxy = new LocalJoinProxy(code, password);
+        LocalJoinProxy proxy = new LocalJoinProxy(code, password, hostVoicePort);
         activeProxy = proxy;
         return proxy;
     }
@@ -174,10 +180,21 @@ public final class LocalJoinProxy implements Closeable {
             RelayProtocol.writeFrames(rOut, "JOIN " + code, password);
 
             String resp = RelayProtocol.readFrame(rIn);
-            if (!"OK".equals(resp)) {
+            if (!"OK".equals(resp) && !resp.startsWith("OK ")) {
                 closeQuietly(mcClient);
                 closeQuietly(relaySocket);
                 return;
+            }
+            if (voiceProxy != null && resp.startsWith("OK ")) {
+                String[] parts = resp.substring(3).trim().split(" ");
+                if (parts.length >= 2) {
+                    try {
+                        int peerId = Integer.parseUnsignedInt(parts[0].trim(), 16);
+                        long joinerUdpToken = Long.parseUnsignedLong(parts[1].trim(), 16);
+                        voiceProxy.activate(peerId, joinerUdpToken);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
             }
 
             relaySocket.setSoTimeout(0);
@@ -214,6 +231,9 @@ public final class LocalJoinProxy implements Closeable {
     @Override
     public void close() {
         if (closed.compareAndSet(false, true)) {
+            if (voiceProxy != null) {
+                voiceProxy.close();
+            }
             try {
                 localServer.close();
             } catch (IOException ignored) {

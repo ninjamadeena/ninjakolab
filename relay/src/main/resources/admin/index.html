@@ -300,7 +300,7 @@
       flex-wrap: wrap;
     }
 
-    .ngrok-pill {
+    .https-pill {
       display: inline-flex;
       align-items: center;
       gap: 8px;
@@ -313,14 +313,14 @@
       font-family: var(--mono);
       max-width: 360px;
     }
-    .ngrok-pill a {
+    .https-pill a {
       color: inherit;
       text-decoration: none;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .ngrok-pill a:hover { text-decoration: underline; }
+    .https-pill a:hover { text-decoration: underline; }
 
     /* ---------------- KPI GRID ---------------- */
     .kpi-grid {
@@ -1050,22 +1050,22 @@
           </svg>
         </div>
         <div>
-          <h1>NinjaKolab Relay Admin <span class="badge badge-cyan" id="serverVerBadge">v6.7.3</span></h1>
+          <h1>NinjaKolab Relay Admin <span class="badge badge-cyan" id="serverVerBadge">v6.7.5</span></h1>
           <div class="brand-meta">
             <span><span class="live-dot"></span> <span data-i18n="relayOnline">ออนไลน์</span></span>
             <span>•</span>
             <span id="serverUptimeText">Uptime: 0s</span>
             <span>•</span>
-            <span id="serverPortText">TCP :25700</span>
+            <span id="serverPortText">TCP+UDP :25700</span>
           </div>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <div class="ngrok-pill hidden" id="ngrokPill">
+        <div class="https-pill hidden" id="publicUrlPill">
           <span>🔒</span>
-          <a id="ngrokLink" href="#" target="_blank" rel="noopener"></a>
-          <button class="btn btn-sm" id="copyNgrokBtn" type="button" style="height:22px;padding:0 7px;font-size:11px;">Copy</button>
+          <a id="publicUrlLink" href="#" target="_blank" rel="noopener"></a>
+          <button class="btn btn-sm" id="copyPublicUrlBtn" type="button" style="height:22px;padding:0 7px;font-size:11px;">Copy</button>
         </div>
         <button class="btn btn-sm" id="autoRefreshBtn" type="button">⏱ Auto: ON</button>
         <button class="btn btn-sm" id="refreshNowBtn" type="button">↻ <span data-i18n="refresh">รีเฟรช</span></button>
@@ -1139,7 +1139,7 @@
           </div>
 
           <div class="legacy-banner hidden" id="dLegacyBanner" data-i18n="legacyNotice">
-            ⚠ ห้องนี้เปิดจากม็อดเวอร์ชันเก่าที่ยังไม่รองรับคำสั่งควบคุมระยะไกล (การปรับตั้งค่า/เตะรายคนต้องใช้ม็อด v6.7.3 รุ่นอัปเดต แต่ยังสั่งปิดห้องได้ทันที)
+            ⚠ ห้องนี้เปิดจากม็อดเวอร์ชันเก่าที่ยังไม่รองรับคำสั่งควบคุมระยะไกล (การปรับตั้งค่า/เตะรายคนต้องใช้ม็อด v6.7.5 รุ่นอัปเดต แต่ยังสั่งปิดห้องได้ทันที)
           </div>
 
           <div class="tabs">
@@ -1356,7 +1356,7 @@
         noRoomsSub: "เมื่อมีคนเปิด Party Code ห้องจะปรากฏที่นี่อัตโนมัติ",
         copyCode: "คัดลอกเลขห้อง",
         closeRoom: "สั่งปิดห้องนี้",
-        legacyNotice: "⚠ ห้องนี้เปิดจากม็อดเวอร์ชันเก่าที่ยังไม่รองรับคำสั่งควบคุมระยะไกล (การปรับตั้งค่า/เตะรายคนต้องใช้ม็อด v6.7.3 รุ่นอัปเดต แต่ยังสั่งปิดห้องได้ทันที)",
+        legacyNotice: "⚠ ห้องนี้เปิดจากม็อดเวอร์ชันเก่าที่ยังไม่รองรับคำสั่งควบคุมระยะไกล (การปรับตั้งค่า/เตะรายคนต้องใช้ม็อด v6.7.5 รุ่นอัปเดต แต่ยังสั่งปิดห้องได้ทันที)",
         tabManage: "ตั้งค่า & ผู้เล่น",
         tabConsole: "คำสั่ง & ประกาศ",
         tabMods: "ม็อด & การเชื่อมต่อ",
@@ -1593,7 +1593,6 @@
         credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
-          "ngrok-skip-browser-warning": "true",
           ...(opts.headers || {})
         },
         ...opts
@@ -1652,16 +1651,16 @@
       const rooms = data.rooms || [];
       const logs = data.logs || [];
 
-      $("serverVerBadge").textContent = "v" + (srv.version || "6.7.3");
+      $("serverVerBadge").textContent = "v" + (srv.version || "6.7.5");
       $("serverUptimeText").textContent = "Uptime: " + fmtDuration(srv.uptimeMs);
-      $("serverPortText").textContent = "TCP :" + (srv.relayPort || 25700);
+      $("serverPortText").textContent = "TCP+UDP :" + (srv.relayPort || 25700);
 
-      if (srv.ngrokUrl) {
-        $("ngrokPill").classList.remove("hidden");
-        $("ngrokLink").textContent = srv.ngrokUrl;
-        $("ngrokLink").href = srv.ngrokUrl;
+      if (srv.publicUrl) {
+        $("publicUrlPill").classList.remove("hidden");
+        $("publicUrlLink").textContent = srv.publicUrl;
+        $("publicUrlLink").href = srv.publicUrl;
       } else {
-        $("ngrokPill").classList.add("hidden");
+        $("publicUrlPill").classList.add("hidden");
       }
 
       $("kpiRooms").textContent = srv.activeRooms ?? rooms.length;
@@ -1718,6 +1717,9 @@
         const passBadge = r.hasPassword
           ? `<span class="badge badge-cracked" style="font-family:var(--mono);">🔒 ${esc(t("passPrefix"))}: ${esc(r.roomPassword || "***")}</span>`
           : `<span class="badge badge-muted">🔓 ${esc(t("noPassTag"))}</span>`;
+        const voiceBadge = (r.voicePort > 0)
+          ? `<span class="badge ${r.voiceUdpReady ? "badge-premium" : "badge-muted"}">🎤 Voice UDP${r.voiceUdpReady ? "" : " (Wait)"}</span>`
+          : "";
         return `
           <div class="room-item ${active}" data-code="${esc(r.code)}">
             <div class="room-item-top">
@@ -1739,6 +1741,7 @@
             <div style="margin-top:6px;display:flex;gap:5px;flex-wrap:wrap;">
               ${cheatsBadge}
               <span class="badge badge-muted">${esc(authModeText(r.authMode))}</span>
+              ${voiceBadge}
             </div>
           </div>`;
       }).join("");
@@ -1827,6 +1830,7 @@
         <span>⏱ <code>${esc(fmtDuration(room.uptimeMs))}</code></span>
         <span>📶 Ping <span class="${pingClass(room.hostPingMs)}">${esc(fmtPing(room.hostPingMs))}</span></span>
         <span>⇅ <code>${esc(fmtBytes(room.bytesUp))} ↑ / ${esc(fmtBytes(room.bytesDown))} ↓</code></span>
+        ${room.voicePort > 0 ? `<span>🎤 Voice UDP <span class="badge ${room.voiceUdpReady ? "badge-premium" : "badge-muted"}">${room.voiceUdpReady ? "ACTIVE" : "WAIT"} (${room.voicePackets || 0} pkts)</span></span>` : ""}
         ${room.hostUuid ? `<span>UUID <code style="cursor:pointer;" onclick="copyText('${esc(room.hostUuid)}')">${esc(room.hostUuid)}</code></span>` : ""}
       `;
 
@@ -2035,8 +2039,8 @@
       if (state.autoRefresh) startPolling(); else stopPolling();
     });
 
-    $("copyNgrokBtn").addEventListener("click", () => {
-      const u = $("ngrokLink").textContent;
+    $("copyPublicUrlBtn").addEventListener("click", () => {
+      const u = $("publicUrlLink").textContent;
       if (u) copyText(u);
     });
 

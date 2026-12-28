@@ -4,10 +4,13 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketAddress;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -34,13 +37,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * NinjaKolab relay ("ตัวกลาง") with integrated Admin Web Dashboard & optional ngrok HTTPS tunnel.
+ * NinjaKolab relay ("ตัวกลาง") with integrated Admin Web Dashboard (reverse-proxied over HTTPS via Caddy).
  * <p>
  * Hosts keep a control connection open and always receive a brand-new 4-digit Party Code (0000-9999).
  * Admins can inspect every room & player (including Premium/Cracked status), change game mode / cheats /
  * PvP / auth mode / max players / MOTD, run commands, kick players, or close rooms live.
  */
 public final class RelayServer {
+    public static final String DEFAULT_PUBLIC_URL = "";
+
     static final int HOST_PING_INTERVAL_SEC = 15;
     static final int HOST_READ_TIMEOUT_MS = 50_000;
     static final int HANDSHAKE_TIMEOUT_MS = 10_000;
@@ -58,22 +63,23 @@ public final class RelayServer {
     private final int adminPort;
     private final String adminBind;
     private final String adminPass;
-    private final String ngrokToken;
-    private final String ngrokDomain;
-    private final int ngrokApiPort;
-    private final boolean disableNgrok;
+    private final String publicUrl;
 
     private final long startedAt = System.currentTimeMillis();
     private final SecureRandom random = new SecureRandom();
     private final Map<String, HostSession> hosts = new ConcurrentHashMap<>();
+    private final Map<Long, HostSession> udpHostsByToken = new ConcurrentHashMap<>();
+    private final Map<Long, UdpPeer> udpPeersByToken = new ConcurrentHashMap<>();
     private final Map<Long, PendingJoin> pending = new ConcurrentHashMap<>();
     private final Map<InetAddress, AtomicInteger> connectionsPerIp = new ConcurrentHashMap<>();
     private final Map<InetAddress, long[]> badCodeWindow = new ConcurrentHashMap<>();
     private final Deque<LogEntry> eventLogs = new ConcurrentLinkedDeque<>();
     private final AtomicLong bytesRelayed = new AtomicLong();
+    private final AtomicLong voicePacketsRelayed = new AtomicLong();
     private final AtomicLong totalJoins = new AtomicLong();
     private final AtomicInteger activeTunnels = new AtomicInteger();
     private final AtomicLong tunnelSeq = new AtomicLong(1);
+    private final AtomicInteger peerIdSeq = new AtomicInteger(1);
     private final AtomicLong adminCmdSeq = new AtomicLong(1);
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "relay-scheduler");
@@ -82,8 +88,8 @@ public final class RelayServer {
     });
 
     private volatile ServerSocket serverSocket;
+    private volatile DatagramSocket udpSocket;
     private volatile AdminHttpServer adminHttpServer;
-    private volatile NgrokManager ngrokManager;
     private volatile boolean running;
 
     record PendingJoin(HostSession host, CompletableFuture<Socket> future) {
@@ -96,7 +102,7 @@ public final class RelayServer {
     }
 
     public RelayServer(int port, String bind, Path dataDir) throws IOException {
-        this(port, bind, dataDir, 0, "127.0.0.1", "", "", "", true);
+        this(port, bind, dataDir, 0, "127.0.0.1", "", DEFAULT_PUBLIC_URL);
     }
 
     public RelayServer(
@@ -105,11 +111,9 @@ public final class RelayServer {
             Path dataDir,
             int adminPort,
             String adminBind,
-            String adminPass,
-            String ngrokToken,
-            String ngrokDomain
+            String adminPass
     ) throws IOException {
-        this(port, bind, dataDir, adminPort, adminBind, adminPass, ngrokToken, ngrokDomain, false);
+        this(port, bind, dataDir, adminPort, adminBind, adminPass, DEFAULT_PUBLIC_URL);
     }
 
     public RelayServer(
@@ -119,25 +123,7 @@ public final class RelayServer {
             int adminPort,
             String adminBind,
             String adminPass,
-            String ngrokToken,
-            String ngrokDomain,
-            boolean disableNgrok
-    ) throws IOException {
-        this(port, bind, dataDir, adminPort, adminBind, adminPass, ngrokToken, ngrokDomain,
-                NgrokManager.DEFAULT_AGENT_API_PORT, disableNgrok);
-    }
-
-    public RelayServer(
-            int port,
-            String bind,
-            Path dataDir,
-            int adminPort,
-            String adminBind,
-            String adminPass,
-            String ngrokToken,
-            String ngrokDomain,
-            int ngrokApiPort,
-            boolean disableNgrok
+            String publicUrl
     ) throws IOException {
         this.port = port;
         this.bind = bind;
@@ -145,13 +131,19 @@ public final class RelayServer {
         this.adminPort = adminPort;
         this.adminBind = adminBind != null && !adminBind.isBlank() ? adminBind : "127.0.0.1";
         this.adminPass = adminPass != null ? adminPass.trim() : "";
-        this.ngrokToken = ngrokToken != null ? ngrokToken.trim() : "";
-        this.ngrokDomain = ngrokDomain != null ? ngrokDomain.trim() : "";
-        this.ngrokApiPort = ngrokApiPort > 0 ? ngrokApiPort : NgrokManager.DEFAULT_AGENT_API_PORT;
-        this.disableNgrok = disableNgrok;
+        this.publicUrl = normalizePublicUrl(publicUrl);
         if (dataDir != null) {
             Files.createDirectories(dataDir);
         }
+    }
+
+    private static String normalizePublicUrl(String url) {
+        if (url == null) return DEFAULT_PUBLIC_URL;
+        String trimmed = url.trim();
+        if (trimmed.isEmpty() || "none".equalsIgnoreCase(trimmed) || "off".equalsIgnoreCase(trimmed)) {
+            return "";
+        }
+        return trimmed;
     }
 
     public static void main(String[] args) throws Exception {
@@ -161,12 +153,7 @@ public final class RelayServer {
         int adminPort = envInt("ADMIN_PORT", 25780);
         String adminBind = envStr("ADMIN_BIND", "127.0.0.1");
         String adminPass = envStr("ADMIN_PASS", "");
-        String ngrokToken = envStr("NGROK_AUTHTOKEN", "");
-        String ngrokDomain = envStr("NGROK_DOMAIN", "");
-        int ngrokApiPort = envInt("NGROK_API_PORT", NgrokManager.DEFAULT_AGENT_API_PORT);
-        boolean disableNgrok = false;
-        boolean cliTokenProvided = false;
-        boolean cliDomainProvided = false;
+        String publicUrl = envStr("PUBLIC_URL", DEFAULT_PUBLIC_URL);
 
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -176,29 +163,17 @@ public final class RelayServer {
                 case "--admin-port" -> adminPort = Integer.parseInt(args[++i]);
                 case "--admin-bind" -> adminBind = args[++i];
                 case "--admin-pass" -> adminPass = args[++i];
-                case "--ngrok-token" -> {
-                    ngrokToken = args[++i].trim();
-                    cliTokenProvided = true;
-                }
-                case "--ngrok-domain" -> {
-                    ngrokDomain = args[++i].trim();
-                    cliDomainProvided = true;
-                }
-                case "--ngrok-api-port" -> ngrokApiPort = Integer.parseInt(args[++i]);
-                case "--no-ngrok" -> disableNgrok = true;
+                case "--public-url" -> publicUrl = args[++i].trim();
                 case "--help", "-h" -> {
                     System.out.println("""
                             Usage: java -jar ninjakolab-relay.jar [options]
-                              --port <25700>           Minecraft Party Relay TCP port (env: RELAY_PORT)
+                              --port <25700>           Minecraft Party Relay TCP+UDP port (env: RELAY_PORT)
                               --bind <0.0.0.0>         Relay bind address (env: RELAY_BIND)
                               --data <./data>          Data directory (env: RELAY_DATA)
                               --admin-port <25780>     Admin Web HTTP port, 0 to disable (env: ADMIN_PORT)
                               --admin-bind <127.0.0.1> Admin Web bind address (env: ADMIN_BIND)
                               --admin-pass <password>  Password-only Admin login (required to enable Admin UI; env: ADMIN_PASS)
-                              --ngrok-token <token>    ngrok authtoken (saved to data/ngrok.token; starts agent if none running)
-                              --ngrok-domain <domain>  Optional static ngrok domain (saved to data/ngrok-domain.txt)
-                              --ngrok-api-port <4040>  Local ngrok agent API port to share (env: NGROK_API_PORT)
-                              --no-ngrok               Disable ngrok HTTPS tunnel
+                              --public-url <url>       Optional public HTTPS URL behind Caddy (env: PUBLIC_URL)
                             """);
                     return;
                 }
@@ -209,29 +184,9 @@ public final class RelayServer {
             }
         }
 
-        // Persist CLI-supplied ngrok token/domain into data/ (chmod 600) so plain tmux runs reuse them automatically
         Files.createDirectories(data);
-        Path savedTokenFile = data.resolve("ngrok.token");
-        Path savedDomainFile = data.resolve("ngrok-domain.txt");
-        if (cliTokenProvided && !ngrokToken.isEmpty()) {
-            Files.writeString(savedTokenFile, ngrokToken + System.lineSeparator());
-            NgrokManager.restrictOwnerOnly(savedTokenFile);
-            log("NGROK saved token to " + savedTokenFile);
-        } else if (ngrokToken.isEmpty() && Files.isRegularFile(savedTokenFile)) {
-            ngrokToken = Files.readString(savedTokenFile).trim();
-        }
-        if (cliDomainProvided) {
-            if (!ngrokDomain.isEmpty()) {
-                Files.writeString(savedDomainFile, ngrokDomain + System.lineSeparator());
-            } else {
-                Files.deleteIfExists(savedDomainFile);
-            }
-        } else if (ngrokDomain.isEmpty() && Files.isRegularFile(savedDomainFile)) {
-            ngrokDomain = Files.readString(savedDomainFile).trim();
-        }
 
-        RelayServer server = new RelayServer(port, bind, data, adminPort, adminBind, adminPass,
-                ngrokToken, ngrokDomain, ngrokApiPort, disableNgrok);
+        RelayServer server = new RelayServer(port, bind, data, adminPort, adminBind, adminPass, publicUrl);
         Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "relay-shutdown"));
         server.start();
         server.acceptLoop();
@@ -252,26 +207,34 @@ public final class RelayServer {
         }
     }
 
-    /** Binds the listening socket, starts the Admin HTTP server (if enabled), and starts background jobs. */
+    /** Binds TCP + UDP listening sockets, starts the Admin HTTP server (if enabled), and starts background jobs. */
     public void start() throws IOException {
         ServerSocket ss = new ServerSocket();
         ss.setReuseAddress(true);
         ss.bind(new InetSocketAddress(bind, port), 512);
+        int actualPort = ss.getLocalPort();
+
+        DatagramSocket ds = new DatagramSocket(null);
+        ds.setReuseAddress(true);
+        ds.bind(new InetSocketAddress(bind, actualPort));
+        ds.setReceiveBufferSize(512 * 1024);
+        ds.setSendBufferSize(512 * 1024);
+
         serverSocket = ss;
+        udpSocket = ds;
         running = true;
-        String startMsg = "NinjaKolab relay v" + versionString() + " listening on " + bind + ":" + ss.getLocalPort()
-                + " (protocol " + Protocol.VERSION + ", 4-digit codes)";
+        Thread.ofPlatform().name("relay-udp").daemon(true).start(this::udpLoop);
+
+        String startMsg = "NinjaKolab relay v" + versionString() + " listening on " + bind + ":" + actualPort
+                + " TCP+UDP (protocol " + Protocol.VERSION + ", 4-digit codes, Simple Voice Chat UDP)";
         log(startMsg);
         recordEvent("SYSTEM", "", startMsg);
 
-        if (adminPort >= 0 && (adminPort > 0 || !ngrokToken.isEmpty())) {
-            // Note: adminPort == 0 means disabled unless explicitly requested via startAdminForTest()
-            if (adminPort > 0) {
-                if (adminPass.isBlank()) {
-                    log("ADMIN Web UI disabled: set --admin-pass <password> or ADMIN_PASS environment variable to enable it.");
-                } else {
-                    startAdminHttp(adminPort);
-                }
+        if (adminPort > 0) {
+            if (adminPass.isBlank()) {
+                log("ADMIN Web UI disabled: set --admin-pass <password> or ADMIN_PASS environment variable to enable it.");
+            } else {
+                startAdminHttp(adminPort);
             }
         }
 
@@ -290,10 +253,11 @@ public final class RelayServer {
         this.adminHttpServer = http;
         int actualPort = http.getLocalPort();
         recordEvent("SYSTEM", "", "Admin Web UI ready on http://" + adminBind + ":" + actualPort);
-        if (listenPort > 0) {
-            NgrokManager ng = new NgrokManager(actualPort, ngrokApiPort, ngrokToken, ngrokDomain, dataDir, disableNgrok);
-            ng.start();
-            this.ngrokManager = ng;
+        if (listenPort > 0 && !publicUrl.isEmpty()) {
+            log("========================================================");
+            log("ADMIN HTTPS (Caddy): " + publicUrl + " -> http://" + adminBind + ":" + actualPort);
+            log("========================================================");
+            recordEvent("SYSTEM", "", "Admin HTTPS via Caddy: " + publicUrl);
         }
     }
 
@@ -320,10 +284,6 @@ public final class RelayServer {
         if (!running) return;
         running = false;
         log("Shutting down...");
-        if (ngrokManager != null) {
-            ngrokManager.stop();
-            ngrokManager = null;
-        }
         if (adminHttpServer != null) {
             adminHttpServer.stop();
             adminHttpServer = null;
@@ -332,6 +292,12 @@ public final class RelayServer {
             if (serverSocket != null) serverSocket.close();
         } catch (IOException ignored) {
         }
+        if (udpSocket != null) {
+            udpSocket.close();
+            udpSocket = null;
+        }
+        udpHostsByToken.clear();
+        udpPeersByToken.clear();
         hosts.values().forEach(HostSession::closeAll);
         scheduler.shutdownNow();
     }
@@ -391,15 +357,19 @@ public final class RelayServer {
         }
 
         HostSession session;
+        long hostUdpToken = nextRandomToken();
         synchronized (this) {
             String code = allocateFreshCode();
-            session = new HostSession(code, s, out, ip, info);
+            session = new HostSession(code, hostUdpToken, s, out, ip, info);
             hosts.put(code, session);
+            udpHostsByToken.put(hostUdpToken, session);
         }
-        session.send("OK " + session.code);
+        session.send("OK " + session.code + " " + Long.toHexString(hostUdpToken));
         String desc = HostInfoPeek.describe(info);
-        log("HOST  " + session.code + " opened by " + ip.getHostAddress() + " (" + desc + ")");
-        recordEvent("HOST", session.code, "Room opened by " + ip.getHostAddress() + " (" + desc + ")");
+        log("HOST  " + session.code + " opened by " + ip.getHostAddress() + " (" + desc
+                + (session.voicePort > 0 ? ", voiceUdp=ON" : "") + ")");
+        recordEvent("HOST", session.code, "Room opened by " + ip.getHostAddress() + " (" + desc
+                + (session.voicePort > 0 ? ", voiceUdp=ON" : "") + ")");
 
         // Measure initial relay <-> host ping right after opening
         try {
@@ -433,11 +403,37 @@ public final class RelayServer {
             }
         } finally {
             hosts.remove(session.code, session);
+            unregisterUdpForHost(session);
             cancelPendingForHost(session);
             int killed = session.closeAll();
             log("HOST  " + session.code + " closed (terminated " + killed + " tunnel sockets)");
             recordEvent("HOST", session.code, "Room closed (" + killed + " sockets terminated)");
         }
+    }
+
+    private long nextRandomToken() {
+        long t;
+        do {
+            t = random.nextLong();
+        } while (t == 0L || udpHostsByToken.containsKey(t) || udpPeersByToken.containsKey(t));
+        return t;
+    }
+
+    private int nextPeerId() {
+        int id;
+        do {
+            id = peerIdSeq.getAndIncrement();
+        } while (id == 0);
+        return id;
+    }
+
+    private void unregisterUdpForHost(HostSession session) {
+        udpHostsByToken.remove(session.hostUdpToken, session);
+        for (UdpPeer p : session.udpPeersById.values()) {
+            udpPeersByToken.remove(p.joinerUdpToken, p);
+        }
+        session.udpPeersById.clear();
+        session.udpAddress = null;
     }
 
     private void handleAdminAck(HostSession session, String json) {
@@ -568,11 +564,19 @@ public final class RelayServer {
         }
 
         String clientIp = client.getInetAddress().getHostAddress();
+        int peerId = nextPeerId();
+        long joinerUdpToken = nextRandomToken();
+        UdpPeer udpPeer = new UdpPeer(host, peerId, joinerUdpToken);
+        host.udpPeersById.put(peerId, udpPeer);
+        udpPeersByToken.put(joinerUdpToken, udpPeer);
+
         try {
-            Protocol.writeFrames(out, "OK");
+            Protocol.writeFrames(out, "OK " + Integer.toHexString(peerId) + " " + Long.toHexString(joinerUdpToken));
             client.setSoTimeout(0);
             hostData.setSoTimeout(0);
         } catch (IOException e) {
+            host.udpPeersById.remove(peerId, udpPeer);
+            udpPeersByToken.remove(joinerUdpToken, udpPeer);
             closeQuietly(hostData);
             throw e;
         }
@@ -602,6 +606,9 @@ public final class RelayServer {
             upstream.join(5_000);
         } catch (InterruptedException ignored) {
         }
+        host.udpPeersById.remove(peerId, udpPeer);
+        udpPeersByToken.remove(joinerUdpToken, udpPeer);
+        notifyHostPeerClosed(host, peerId);
         host.activeConnections.remove(connId);
         host.removeTunnel(client);
         host.removeTunnel(hostData);
@@ -626,6 +633,126 @@ public final class RelayServer {
         PendingJoin pj = pending.remove(id);
         if (pj == null || pj.host().closed) return false;
         return pj.future().complete(s);
+    }
+
+    // ------------------------------------------------------------------ Native UDP Voice Relay
+
+    private void udpLoop() {
+        byte[] buf = new byte[VoiceUdpProtocol.MAX_PACKET_LEN];
+        byte[] ctrlBuf = new byte[VoiceUdpProtocol.HEADER_LEN];
+        DatagramPacket inPkt = new DatagramPacket(buf, buf.length);
+        DatagramPacket outPkt = new DatagramPacket(buf, buf.length);
+        DatagramPacket ctrlPkt = new DatagramPacket(ctrlBuf, ctrlBuf.length);
+
+        while (running) {
+            DatagramSocket ds = this.udpSocket;
+            if (ds == null || ds.isClosed()) break;
+            try {
+                inPkt.setData(buf, 0, buf.length);
+                ds.receive(inPkt);
+                int len = inPkt.getLength();
+                if (!VoiceUdpProtocol.hasValidMagic(buf, len)) continue;
+
+                byte type = VoiceUdpProtocol.readType(buf);
+                long token = VoiceUdpProtocol.readToken(buf);
+                int peerId = VoiceUdpProtocol.readPeerId(buf);
+                SocketAddress src = inPkt.getSocketAddress();
+                long now = System.currentTimeMillis();
+
+                switch (type) {
+                    case VoiceUdpProtocol.TYPE_HOST_HELLO -> {
+                        HostSession host = udpHostsByToken.get(token);
+                        if (host != null && !host.closed) {
+                            host.udpAddress = src;
+                            host.lastUdpSeen = now;
+                            VoiceUdpProtocol.writeHeader(ctrlBuf, VoiceUdpProtocol.TYPE_HOST_ACK, token, 0);
+                            ctrlPkt.setData(ctrlBuf, 0, VoiceUdpProtocol.HEADER_LEN);
+                            ctrlPkt.setSocketAddress(src);
+                            ds.send(ctrlPkt);
+                        }
+                    }
+                    case VoiceUdpProtocol.TYPE_HOST_BYE -> {
+                        HostSession host = udpHostsByToken.get(token);
+                        if (host != null) {
+                            host.udpAddress = null;
+                        }
+                    }
+                    case VoiceUdpProtocol.TYPE_JOINER_HELLO -> {
+                        UdpPeer peer = udpPeersByToken.get(token);
+                        if (peer != null && peer.peerId == peerId && !peer.host.closed) {
+                            peer.udpAddress = src;
+                            peer.lastUdpSeen = now;
+                            VoiceUdpProtocol.writeHeader(ctrlBuf, VoiceUdpProtocol.TYPE_JOINER_ACK, token, peerId);
+                            ctrlPkt.setData(ctrlBuf, 0, VoiceUdpProtocol.HEADER_LEN);
+                            ctrlPkt.setSocketAddress(src);
+                            ds.send(ctrlPkt);
+                        }
+                    }
+                    case VoiceUdpProtocol.TYPE_JOINER_BYE -> {
+                        UdpPeer peer = udpPeersByToken.get(token);
+                        if (peer != null && peer.peerId == peerId) {
+                            peer.udpAddress = null;
+                        }
+                    }
+                    case VoiceUdpProtocol.TYPE_VOICE_C2S -> {
+                        if (len <= VoiceUdpProtocol.HEADER_LEN) continue;
+                        UdpPeer peer = udpPeersByToken.get(token);
+                        if (peer == null || peer.peerId != peerId || peer.host.closed) continue;
+                        peer.udpAddress = src;
+                        peer.lastUdpSeen = now;
+                        SocketAddress hostAddr = peer.host.udpAddress;
+                        if (hostAddr == null) continue;
+                        // Rewrite token in-place to host's token (zero extra copy!)
+                        VoiceUdpProtocol.writeLong(buf, 5, peer.host.hostUdpToken);
+                        outPkt.setData(buf, 0, len);
+                        outPkt.setSocketAddress(hostAddr);
+                        ds.send(outPkt);
+                        int payloadLen = len - VoiceUdpProtocol.HEADER_LEN;
+                        voicePacketsRelayed.incrementAndGet();
+                        peer.host.voicePackets.incrementAndGet();
+                        bytesRelayed.addAndGet(payloadLen);
+                        peer.host.bytesUp.addAndGet(payloadLen);
+                    }
+                    case VoiceUdpProtocol.TYPE_VOICE_S2C -> {
+                        if (len <= VoiceUdpProtocol.HEADER_LEN) continue;
+                        HostSession host = udpHostsByToken.get(token);
+                        if (host == null || host.closed) continue;
+                        host.udpAddress = src;
+                        host.lastUdpSeen = now;
+                        UdpPeer peer = host.udpPeersById.get(peerId);
+                        if (peer == null) continue;
+                        SocketAddress peerAddr = peer.udpAddress;
+                        if (peerAddr == null) continue;
+                        // Rewrite token in-place to joiner's token (zero extra copy!)
+                        VoiceUdpProtocol.writeLong(buf, 5, peer.joinerUdpToken);
+                        outPkt.setData(buf, 0, len);
+                        outPkt.setSocketAddress(peerAddr);
+                        ds.send(outPkt);
+                        int payloadLen = len - VoiceUdpProtocol.HEADER_LEN;
+                        voicePacketsRelayed.incrementAndGet();
+                        host.voicePackets.incrementAndGet();
+                        bytesRelayed.addAndGet(payloadLen);
+                        host.bytesDown.addAndGet(payloadLen);
+                    }
+                    default -> {
+                    }
+                }
+            } catch (IOException e) {
+                if (!running) break;
+            }
+        }
+    }
+
+    private void notifyHostPeerClosed(HostSession host, int peerId) {
+        DatagramSocket ds = this.udpSocket;
+        SocketAddress hostAddr = host.udpAddress;
+        if (ds == null || ds.isClosed() || hostAddr == null) return;
+        try {
+            byte[] buf = new byte[VoiceUdpProtocol.HEADER_LEN];
+            VoiceUdpProtocol.writeHeader(buf, VoiceUdpProtocol.TYPE_PEER_CLOSED, host.hostUdpToken, peerId);
+            ds.send(new DatagramPacket(buf, buf.length, hostAddr));
+        } catch (IOException ignored) {
+        }
     }
 
     // ------------------------------------------------------------------ Admin Operations
@@ -695,6 +822,7 @@ public final class RelayServer {
         }
 
         hosts.remove(host.code, host);
+        unregisterUdpForHost(host);
         cancelPendingForHost(host);
         int killed = host.closeAll();
         String msg = "Room " + code + " closed (" + killed + " sockets terminated)";
@@ -775,6 +903,9 @@ public final class RelayServer {
             room.put("adminSupported", adminSupported);
             room.put("hasPassword", !h.roomPassword.isEmpty());
             room.put("roomPassword", h.roomPassword);
+            room.put("voicePort", h.voicePort);
+            room.put("voiceUdpReady", h.udpAddress != null);
+            room.put("voicePackets", h.voicePackets.get());
 
             List<Map<String, Object>> conns = new ArrayList<>();
             for (TunnelInfo ti : h.activeConnections.values()) {
@@ -807,11 +938,10 @@ public final class RelayServer {
         serverStats.put("activeTunnels", activeTunnels.get());
         serverStats.put("totalJoins", totalJoins.get());
         serverStats.put("bytesRelayed", bytesRelayed.get());
+        serverStats.put("voicePacketsRelayed", voicePacketsRelayed.get());
         serverStats.put("memoryUsedMb", memUsedMb);
         serverStats.put("memoryMaxMb", memMaxMb);
-        serverStats.put("ngrokUrl", ngrokManager != null ? ngrokManager.getPublicUrl() : "");
-        serverStats.put("ngrokActive", ngrokManager != null && ngrokManager.isActive());
-        serverStats.put("ngrokError", ngrokManager != null ? ngrokManager.getLastError() : "");
+        serverStats.put("publicUrl", publicUrl);
 
         List<Map<String, Object>> logs = new ArrayList<>();
         int count = 0;
@@ -948,8 +1078,23 @@ public final class RelayServer {
         }
     }
 
+    static final class UdpPeer {
+        final HostSession host;
+        final int peerId;
+        final long joinerUdpToken;
+        volatile SocketAddress udpAddress;
+        volatile long lastUdpSeen;
+
+        UdpPeer(HostSession host, int peerId, long joinerUdpToken) {
+            this.host = host;
+            this.peerId = peerId;
+            this.joinerUdpToken = joinerUdpToken;
+        }
+    }
+
     static final class HostSession {
         final String code;
+        final long hostUdpToken;
         final Socket socket;
         final OutputStream out;
         final InetAddress ip;
@@ -958,18 +1103,24 @@ public final class RelayServer {
         final AtomicLong totalJoins = new AtomicLong();
         final AtomicLong bytesUp = new AtomicLong();
         final AtomicLong bytesDown = new AtomicLong();
+        final AtomicLong voicePackets = new AtomicLong();
         final Set<Socket> tunnelSockets = ConcurrentHashMap.newKeySet();
         final Map<Long, TunnelInfo> activeConnections = new ConcurrentHashMap<>();
+        final Map<Integer, UdpPeer> udpPeersById = new ConcurrentHashMap<>();
         final Map<String, CompletableFuture<AdminResult>> pendingAdmin = new ConcurrentHashMap<>();
         volatile String info;
         volatile String publicInfo;
         volatile String roomPassword = "";
+        volatile int voicePort = 0;
+        volatile SocketAddress udpAddress;
+        volatile long lastUdpSeen;
         volatile int hostPingMs = -1;
         volatile long lastSeen = System.currentTimeMillis();
         volatile boolean closed;
 
-        HostSession(String code, Socket socket, OutputStream out, InetAddress ip, String info) {
+        HostSession(String code, long hostUdpToken, Socket socket, OutputStream out, InetAddress ip, String info) {
             this.code = code;
+            this.hostUdpToken = hostUdpToken;
             this.socket = socket;
             this.out = out;
             this.ip = ip;
@@ -981,12 +1132,15 @@ public final class RelayServer {
             Map<String, Object> parsed = MiniJson.parseObject(rawInfo);
             if (parsed == null) {
                 this.roomPassword = "";
+                this.voicePort = 0;
                 this.publicInfo = rawInfo != null ? rawInfo : "{}";
                 return;
             }
             String pw = MiniJson.str(parsed, "roomPassword", "").replace("\r", "").replace("\n", "").trim();
             if (pw.length() > 32) pw = pw.substring(0, 32);
             this.roomPassword = pw;
+            int vp = MiniJson.intVal(parsed, "voicePort", 0);
+            this.voicePort = (vp > 0 && vp <= 65535) ? vp : 0;
             parsed.remove("roomPassword");
             parsed.put("hasPassword", !pw.isEmpty());
             this.publicInfo = MiniJson.stringify(parsed);

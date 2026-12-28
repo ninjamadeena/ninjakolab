@@ -76,7 +76,8 @@ public final class ModSnapshot {
             Boolean pvpEnabled,
             List<PlayerEntry> players,
             Boolean hasPassword,
-            String roomPassword
+            String roomPassword,
+            Integer voicePort
     ) {
         public HostInfo(
                 String host,
@@ -88,11 +89,38 @@ public final class ModSnapshot {
                 List<ModEntry> mods
         ) {
             this(host, motd, mc, authMode, onlinePlayers, maxPlayers, mods,
-                    null, null, null, null, null, null, null, false, null);
+                    null, null, null, null, null, null, null, false, null, 0);
+        }
+
+        public HostInfo(
+                String host,
+                String motd,
+                String mc,
+                String authMode,
+                int onlinePlayers,
+                int maxPlayers,
+                List<ModEntry> mods,
+                String loader,
+                Boolean hostPremium,
+                String hostUuid,
+                String gameMode,
+                Boolean allowCheats,
+                Boolean pvpEnabled,
+                List<PlayerEntry> players,
+                Boolean hasPassword,
+                String roomPassword
+        ) {
+            this(host, motd, mc, authMode, onlinePlayers, maxPlayers, mods,
+                    loader, hostPremium, hostUuid, gameMode, allowCheats, pvpEnabled,
+                    players, hasPassword, roomPassword, 0);
         }
 
         public boolean isPasswordProtected() {
             return Boolean.TRUE.equals(hasPassword);
+        }
+
+        public int safeVoicePort() {
+            return voicePort != null && voicePort > 0 && voicePort <= 65535 ? voicePort : 0;
         }
     }
 
